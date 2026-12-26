@@ -126,6 +126,30 @@ test('Hollow box wall thickness produces a valid printable model and 3MF', async
   await expect(page.locator('.message p')).toContainText('Hohlkörper mit 2 mm Wandstärke und 3 mm Bodenstärke (geschlossen)', { timeout: 120000 });
 });
 
+test('2D sketch profile extrudes into a solid and accepts a positioned hole', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.goto('/kernel.html');
+  await expect(page.locator('.status')).toContainText('OpenCascade bereit', { timeout: 120000 });
+  await page.getByRole('button', { name: 'Skizze', exact: true }).click();
+  await page.getByLabel('Extrusionshöhe (mm)').fill('35');
+  const canvas = page.locator('.sketch-canvas');
+  const bounds = await canvas.boundingBox();
+  if (!bounds) throw new Error('Skizzenfläche ist nicht sichtbar.');
+  await canvas.click({ position: { x: bounds.width * 100 / 320, y: bounds.height * 205 / 320 } });
+  await canvas.click({ position: { x: bounds.width * 220 / 320, y: bounds.height * 205 / 320 } });
+  await canvas.click({ position: { x: bounds.width * 160 / 320, y: bounds.height * 100 / 320 } });
+  await expect(page.locator('.small-note').filter({ hasText: '3 Punkte' })).toContainText('Profil kann extrudiert werden.');
+  const holeInputs = page.locator('.hole-draft input');
+  await holeInputs.nth(0).fill('0');
+  await holeInputs.nth(1).fill('0');
+  await holeInputs.nth(2).fill('4');
+  await page.getByRole('button', { name: '+ Bohrung hinzufügen' }).click();
+  await page.getByRole('button', { name: '3D-Modell berechnen' }).click();
+  await expect(page.locator('.message p')).toContainText('Skizzen-Extrusion als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
+  await expect(page.locator('.message p')).toContainText('1 Bohrung berücksichtigt');
+  await expect(page.getByRole('button', { name: '3MF', exact: true })).toBeEnabled();
+});
+
 test('ChatGPT CAD JSON can be imported as a real parametric cylinder', async ({ page }) => {
   test.setTimeout(180000);
   await page.goto('/kernel.html');
