@@ -31,6 +31,7 @@ export default function App() {
   const [operationError, setOperationError] = useState<string | null>(null);
   const [stl, setStl] = useState<ArrayBuffer | null>(null);
   const [step, setStep] = useState<ArrayBuffer | null>(null);
+  const [threeMf, setThreeMf] = useState<ArrayBuffer | null>(null);
   const [builtParams, setBuiltParams] = useState<PrimitiveParameters | null>(null);
   const modelOutOfDate = builtParams !== null && JSON.stringify(builtParams) !== JSON.stringify(params);
 
@@ -171,6 +172,7 @@ export default function App() {
       if (result.type === 'primitive-result') {
         setStl(result.stl);
         setStep(result.step);
+        setThreeMf(result.threeMf);
         setBuiltParams(snapshot);
         setMessage(result.message);
       } else {
@@ -186,9 +188,10 @@ export default function App() {
     }
   };
 
-  const download = (data: ArrayBuffer | null, extension: 'stl' | 'step') => {
+  const download = (data: ArrayBuffer | null, extension: 'stl' | 'step' | '3mf') => {
     if (!data) return;
-    const url = URL.createObjectURL(new Blob([data], { type: extension === 'stl' ? 'model/stl' : 'application/step' }));
+    const mime = extension === 'stl' ? 'model/stl' : extension === 'step' ? 'application/step' : 'application/vnd.ms-package.3dmanufacturing-3dmodel+xml';
+    const url = URL.createObjectURL(new Blob([data], { type: mime }));
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = `anycube-${params.kind}.${extension}`;
@@ -253,14 +256,14 @@ export default function App() {
         </div>)}</div>}
         <div className="section-rule" />
         <button className="primary" disabled={!canCreate} onClick={create}>{busy ? 'Berechne …' : '3D-Modell berechnen'}</button>
-        <div className="export-row"><button className="tool" disabled={!stl || busy || modelOutOfDate} onClick={() => download(stl, 'stl')}>STL</button><button className="tool" disabled={!step || busy || modelOutOfDate} onClick={() => download(step, 'step')}>STEP</button></div>
+        <div className="export-row"><button className="tool" disabled={!stl || busy || modelOutOfDate} onClick={() => download(stl, 'stl')}>STL</button><button className="tool" disabled={!step || busy || modelOutOfDate} onClick={() => download(step, 'step')}>STEP</button><button className="tool" disabled={!threeMf || busy || modelOutOfDate} onClick={() => download(threeMf, '3mf')}>3MF</button></div>
       </aside>
       <section className="viewport-panel">
         <div className="viewport-head"><div><b>{names[params.kind]}</b><span> · OpenCascade B-Rep</span></div><span className="unit-tag">{modelOutOfDate ? 'Änderungen noch nicht berechnet' : 'Einheit: mm'}</span></div>
         <div className="viewport" ref={viewportRef}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
         <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL oder STEP exportierst.' : message)}</p></div>
       </section>
-      <aside className="panel info-panel"><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel</li><li>Abrundung und Fase an geeigneten Kanten</li><li>Bis zu 32 frei positionierte Durchgangsbohrungen</li><li>ISO-Metrik-Außen- und Innengewinde M3 bis M12 als echte Helix</li><li>Durchgangs- und Sacklochbohrungen mit einstellbarer Tiefe</li><li>Automatische Prüfung von Randabständen und Überschneidungen</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL- und STEP-Export</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Bohrungen werden als echte boolesche Volumenoperationen erzeugt.</div><div className="note warning">Sacklochgewinde, Wandstärken, 3MF-Export, Baugruppen und KI-Konstruktion folgen in weiteren Ausbaustufen.</div></aside>
+      <aside className="panel info-panel"><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel</li><li>Abrundung und Fase an geeigneten Kanten</li><li>Bis zu 32 frei positionierte Durchgangsbohrungen</li><li>ISO-Metrik-Außen- und Innengewinde M3 bis M12 als echte Helix</li><li>Durchgangs- und Sacklochbohrungen mit einstellbarer Tiefe</li><li>Automatische Prüfung von Randabständen und Überschneidungen</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL-, STEP- und 3MF-Export für den 3D-Druck</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Bohrungen werden als echte boolesche Volumenoperationen erzeugt.</div><div className="note warning">Sacklochgewinde, Wandstärken, Baugruppen und KI-Konstruktion folgen in weiteren Ausbaustufen.</div></aside>
     </div>
   </main>;
 }
