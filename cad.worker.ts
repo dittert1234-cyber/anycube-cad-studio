@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
-import opencascade from 'replicad-opencascadejs/src/replicad_single.js';
-import wasmUrl from 'replicad-opencascadejs/src/replicad_single.wasm?url';
+// @ts-expect-error Replicad ships this runtime file, but does not export the deep path in package.json.\nimport opencascade from './node_modules/replicad-opencascadejs/src/replicad_single.js';
+import wasmUrl from './node_modules/replicad-opencascadejs/src/replicad_single.wasm?url';
 import { setOC, makeBaseBox, makeCylinder, makeSphere } from 'replicad';
 import type { CadWorkerRequest, CadWorkerResponse, PrimitiveParameters } from './kernelTypes';
 
