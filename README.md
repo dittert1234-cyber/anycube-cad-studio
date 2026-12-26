@@ -1,10 +1,16 @@
-# Anycube CAD Studio v1.0.3
+# Anycube CAD Studio v1.1.0
 
-Alle Quelldateien liegen direkt in diesem Projektordner. `index.html`, `style.css` und `script.js` bleiben die bisherige produktive Oberfläche.
+Die bisherige Oberfläche bleibt als Startseite erhalten. Über den Button **OpenCascade CAD-Kern** öffnet sich die neue parametrische CAD-Arbeitsfläche.
 
-## CAD-Kern-Integration
+## Aktueller Umfang des CAD-Kerns
 
-Die neue Testoberfläche liegt unter `kernel.html`. Sie initialisiert Replicad/OpenCascade im Web Worker, erzeugt Quader, Zylinder und Kugeln als echte CAD-Volumenkörper und kann daraus STL-Dateien exportieren.
+- OpenCascade WebAssembly mit Replicad im Web Worker
+- Parametrische Grundkörper: Quader, Zylinder und Kugel
+- Kantenbearbeitung: Abrundung und Fase an Quader und Zylinder
+- Zentrale axiale Durchgangsbohrung als echte Boolesche Operation
+- Interaktive Three.js-Vorschau mit Orbit-Steuerung
+- STL- und STEP-Export aus dem CAD-Volumenkörper
+- Die bestehende Oberfläche bleibt erhalten
 
 ## Lokal bauen und testen
 
@@ -13,9 +19,11 @@ Voraussetzung: Node.js 20.19+ oder 22.12+.
 1. Im Projektordner `npm install` ausführen.
 2. `npm run build` ausführen.
 3. `npm run dev` starten.
-4. Die angezeigte lokale Adresse öffnen und `/kernel.html` aufrufen.
-5. CAD-Kern initialisieren lassen, Grundkörper berechnen und STL herunterladen.
+4. Die angezeigte lokale Adresse öffnen.
+5. Die Startseite oder direkt `/kernel.html` aufrufen.
 
-Wichtig: GitHub Pages führt TSX-Dateien nicht direkt aus. Die Kernel-Testseite benötigt den Vite-Build. Die bisherige statische Hauptseite bleibt in diesem Zwischenstand unverändert und funktionsfähig. Der Kernel-Code ist integriert, aber ein vollständiger Build-/Browser-Test konnte in dieser Umgebung mangels Paket-Download nicht ausgeführt werden.
+GitHub Pages kann TSX nicht direkt ausführen. Für die Kernel-Seite ist der Vite-Build erforderlich. Die OpenCascade-WASM-Datei wird beim Build als Asset eingebunden.
 
-Die OpenCascade-Initialisierung folgt dem Replicad-Muster: WASM im Web Worker laden und die Instanz mit `setOC` an Replicad übergeben.
+## Noch nicht Teil des Teststands
+
+Gewinde, frei positionierbare Mehrfachbohrungen, Sacklöcher, Wandstärken, Baugruppen, native 3MF-Ausgabe und KI-gestützte Modellierung sind noch nicht freigegeben. Diese Funktionen werden erst nach eigenen Geometrie- und Exporttests ergänzt.
