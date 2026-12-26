@@ -103,16 +103,17 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (meshRef.current && sceneRef.current) {
+      sceneRef.current.remove(meshRef.current);
+      meshRef.current.geometry.dispose();
+      (meshRef.current.material as THREE.Material).dispose();
+      meshRef.current = null;
+    }
     if (!stl || !sceneRef.current || !cameraRef.current || !controlsRef.current) return;
     const loader = new STLLoader();
     const geometry = loader.parse(stl.slice(0));
     geometry.computeVertexNormals();
     geometry.computeBoundingBox();
-    if (meshRef.current) {
-      sceneRef.current.remove(meshRef.current);
-      meshRef.current.geometry.dispose();
-      (meshRef.current.material as THREE.Material).dispose();
-    }
     const material = new THREE.MeshStandardMaterial({ color: '#91cbd4', metalness: 0.18, roughness: 0.42 });
     const mesh = new THREE.Mesh(geometry, material);
     geometry.computeBoundingSphere();
@@ -207,7 +208,7 @@ export default function App() {
     <div className="workspace">
       <aside className="panel">
         <p className="eyebrow">PARAMETRISCHES MODELL</p><h2>Grundkörper</h2>
-        {(Object.keys(names) as PrimitiveKind[]).map((shape) => <button key={shape} className={`tool ${params.kind === shape ? 'active' : ''}`} onClick={() => { update('kind', shape); if (shape !== 'cylinder') update('thread', null); if (shape === 'sphere') update('edgeTreatment', 'none'); }}>{names[shape]}</button>)}
+        {(Object.keys(names) as PrimitiveKind[]).map((shape) => <button key={shape} className={`tool ${params.kind === shape ? 'active' : ''}`} aria-pressed={params.kind === shape} onClick={() => { if (params.kind !== shape) { update('kind', shape); if (shape !== 'cylinder') update('thread', null); if (shape === 'sphere') update('edgeTreatment', 'none'); setStl(null); setStep(null); setBuiltParams(null); setOperationError(null); setMessage(`${names[shape]} ausgewählt. Bitte Maße prüfen und 3D-Modell berechnen.`); } }}>{names[shape]}</button>)}
         {params.kind === 'box' ? <>
           <label className="field-label">Breite X (mm)<input type="number" min="1" max="2000" value={params.width} onChange={(e) => update('width', Number(e.target.value))} /></label>
           <label className="field-label">Tiefe Y (mm)<input type="number" min="1" max="2000" value={params.depth} onChange={(e) => update('depth', Number(e.target.value))} /></label>
