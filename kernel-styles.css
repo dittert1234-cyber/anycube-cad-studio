@@ -3,3 +3,30 @@
 .hole-draft{padding:10px;border:1px solid #304554;border-radius:9px;background:#172630;margin-top:8px}.hole-draft .field-label{margin:7px 0}.add-hole{border-color:#3b8995;background:#1d4650;text-align:center;font-size:12px}.hole-list-head{display:flex;justify-content:space-between;align-items:center;margin:15px 0 7px;font-size:11px;color:#c5d2d9}.hole-list-head span{color:#7ec8d1}.hole-list{display:flex;flex-direction:column;gap:7px}.hole-item{border:1px solid #304554;border-radius:8px;padding:8px;background:#17232d}.hole-item-title{display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-bottom:7px;color:#dce7ed}.hole-item-title button{border:0;background:transparent;color:#ff9a91;font-size:18px;line-height:1;cursor:pointer;padding:0 4px}.hole-coordinates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.hole-coordinates label{font-size:10px;color:#9eb0bb}.hole-coordinates input{display:block;width:100%;min-width:0;margin-top:4px;padding:7px 5px;border:1px solid #354c5b;border-radius:6px;background:#0e1820;color:#f2f6f8;font:inherit;font-size:11px}
 
 .ai-textarea{display:block;width:100%;margin-top:6px;border:1px solid #354c5b;border-radius:7px;background:#0e1820;color:#f2f6f8;padding:10px;font:inherit;font-size:12px;line-height:1.5;resize:vertical;min-height:90px}.ai-json{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px}.ai-action{width:100%;text-align:center;border-color:#3b8995;background:#1d4650;font-size:12px}
+
+
+/* Interactive 2D sketch canvas */
+.sketch-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  margin: 10px 0;
+  border: 1px solid var(--border, #334155);
+  border-radius: 12px;
+  background: #101923;
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+.sketch-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.sketch-actions .tool {
+  width: auto;
+  min-width: 0;
+  padding-inline: 8px;
+  font-size: 12px;
+}
