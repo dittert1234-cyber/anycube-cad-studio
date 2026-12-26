@@ -109,8 +109,9 @@ function createShape(type) {
     dimensions.width + " × " + dimensions.depth + " × " + dimensions.height + " mm";
 }
 
+// Live-Aktualisierung: Das Modell wird bei jeder gültigen Eingabe neu aufgebaut.
 Object.values(dimensionInputs).forEach((input) => {
-  input.addEventListener("change", () => createShape(currentShape));
+  input.addEventListener("input", () => createShape(currentShape));
 });
 
 function resizeRenderer() {
