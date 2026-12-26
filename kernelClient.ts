@@ -33,8 +33,8 @@ export class KernelClient {
     return new Promise((resolve, reject) => {
       const timeout = window.setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error('Zeitüberschreitung beim CAD-Kern nach 60 Sekunden.'));
-      }, 60000);
+        reject(new Error('Zeitüberschreitung beim CAD-Kern nach 120 Sekunden.'));
+      }, 120000);
       this.pending.set(id, { resolve, reject, timeout });
       this.worker.postMessage({ ...request, id });
     });
