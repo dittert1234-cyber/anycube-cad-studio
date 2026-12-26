@@ -235,6 +235,7 @@ ${aiDescription}`;
       setParams(parsed);
       setStl(null);
       setStep(null);
+      setThreeMf(null);
       setBuiltParams(null);
       setOperationError(null);
       setAiNotice('CAD-Auftrag übernommen. Prüfe die Maße und berechne anschließend das 3D-Modell.');
@@ -249,13 +250,13 @@ ${aiDescription}`;
 
   return <main className="app-shell">
     <header className="topbar">
-      <a className="brand" href="./" aria-label="Zur bisherigen Anycube-Oberfläche"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · KERNEL 1.4</small></span></a>
+      <a className="brand" href="./" aria-label="Zur bisherigen Anycube-Oberfläche"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · KERNEL 1.5</small></span></a>
       <div className="top-actions"><span className={`status ${status}`}><i />{status === 'ready' ? 'OpenCascade bereit' : status === 'error' ? 'Kernel-Fehler' : 'Initialisierung'}</span><a className="button button-quiet" href="./">Zur bisherigen Oberfläche</a></div>
     </header>
     <div className="workspace">
       <aside className="panel">
         <p className="eyebrow">PARAMETRISCHES MODELL</p><h2>Grundkörper</h2>
-        {(Object.keys(names) as PrimitiveKind[]).map((shape) => <button key={shape} className={`tool ${params.kind === shape ? 'active' : ''}`} aria-pressed={params.kind === shape} onClick={() => { if (params.kind !== shape) { update('kind', shape); if (shape !== 'cylinder') update('thread', null); if (shape === 'sphere') update('edgeTreatment', 'none'); setStl(null); setStep(null); setBuiltParams(null); setOperationError(null); setMessage(`${names[shape]} ausgewählt. Bitte Maße prüfen und 3D-Modell berechnen.`); } }}>{names[shape]}</button>)}
+        {(Object.keys(names) as PrimitiveKind[]).map((shape) => <button key={shape} className={`tool ${params.kind === shape ? 'active' : ''}`} aria-pressed={params.kind === shape} onClick={() => { if (params.kind !== shape) { update('kind', shape); if (shape !== 'cylinder') update('thread', null); if (shape === 'sphere') update('edgeTreatment', 'none'); setStl(null); setStep(null); setThreeMf(null); setBuiltParams(null); setOperationError(null); setMessage(`${names[shape]} ausgewählt. Bitte Maße prüfen und 3D-Modell berechnen.`); } }}>{names[shape]}</button>)}
         {params.kind === 'box' ? <>
           <label className="field-label">Breite X (mm)<input type="number" min="1" max="2000" value={params.width} onChange={(e) => update('width', Number(e.target.value))} /></label>
           <label className="field-label">Tiefe Y (mm)<input type="number" min="1" max="2000" value={params.depth} onChange={(e) => update('depth', Number(e.target.value))} /></label>
