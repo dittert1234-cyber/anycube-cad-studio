@@ -196,3 +196,27 @@ test('2D sketch profiles accept exact editable XY coordinates', async ({ page })
   await expect(page.getByRole('button', { name: 'STL', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: '3MF', exact: true })).toBeEnabled();
 });
+
+
+test('extruded sketch profiles support real fillets and chamfers', async ({ page }) => {
+  test.setTimeout(240000);
+  await page.goto('/kernel.html');
+  await expect(page.locator('.status')).toContainText('OpenCascade bereit', { timeout: 120000 });
+  await page.getByRole('button', { name: 'Skizze', exact: true }).click();
+  const canvas = page.locator('.sketch-canvas');
+  const bounds = await canvas.boundingBox();
+  if (!bounds) throw new Error('Skizzenfläche ist nicht sichtbar.');
+  for (const [x, y] of [[100, 100], [220, 100], [220, 220], [100, 220]]) {
+    await canvas.click({ position: { x: bounds.width * x / 320, y: bounds.height * y / 320 } });
+  }
+  await page.getByLabel('Bearbeitung').selectOption('fillet');
+  await page.getByLabel('Radius / Fasenmaß (mm)').fill('1');
+  await page.getByRole('button', { name: '3D-Modell berechnen' }).click();
+  await expect(page.locator('.message p')).toContainText('Skizzen-Extrusion als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
+  await expect(page.getByRole('button', { name: 'STL', exact: true })).toBeEnabled();
+
+  await page.getByLabel('Bearbeitung').selectOption('chamfer');
+  await page.getByRole('button', { name: '3D-Modell berechnen' }).click();
+  await expect(page.locator('.message p')).toContainText('Skizzen-Extrusion als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
+  await expect(page.getByRole('button', { name: 'STEP', exact: true })).toBeEnabled();
+});
