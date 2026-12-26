@@ -72,7 +72,6 @@ function validateSketch(points: [number, number][]) {
     const b = points[(i + 1) % points.length];
     twiceArea += a[0] * b[1] - b[0] * a[1];
   }
-  if (Math.abs(twiceArea) < 0.5) throw new Error('Die Skizzenfläche ist zu klein oder hat keine Fläche.');
   for (let i = 0; i < points.length; i++) {
     const a = points[i];
     const b = points[(i + 1) % points.length];
@@ -83,6 +82,7 @@ function validateSketch(points: [number, number][]) {
       if (segmentsIntersect(a, b, c, d)) throw new Error('Die Skizze schneidet sich selbst. Bitte eine einfache geschlossene Kontur zeichnen.');
     }
   }
+  if (Math.abs(twiceArea) < 0.5) throw new Error('Die Skizzenfläche ist zu klein oder hat keine Fläche.');
 }
 
 function validate(p: PrimitiveParameters) {
