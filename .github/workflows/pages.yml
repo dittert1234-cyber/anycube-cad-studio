@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-      - feat/v1.1-github-pages-build
+      - 'feat/**'
   pull_request:
     branches:
       - main
@@ -16,7 +16,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
