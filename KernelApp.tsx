@@ -220,7 +220,7 @@ export default function App() {
   const buildAiPrompt = () => {
     const prompt = `Du bist mein CAD-Konstruktionsassistent für Anycube CAD Studio. Erstelle aus meiner Beschreibung einen technisch plausiblen, parametrischen CAD-Auftrag. Gib ausschließlich ein gültiges JSON-Objekt zurück, ohne Markdown und ohne Erklärtext. Verwende genau dieses Schema:
 {
-  "kind": "box | cylinder | sphere",
+  "kind": "box | cylinder | sphere | extrusion",
   "width": 40,
   "depth": 30,
   "height": 20,
@@ -229,9 +229,10 @@ export default function App() {
   "edgeAmount": 2,
   "holes": [{"id":"1","x":0,"y":0,"diameter":6}],
   "thread": null,
-  "hollow": null
+  "hollow": null,
+  "sketchPoints": []
 }
-Regeln: Maße in mm; kind muss box, cylinder oder sphere sein; Bohrungen sind parallel zur Z-Achse und X/Y beziehen sich auf die Bauteilmitte; Sacklöcher dürfen zusätzlich "depth" enthalten; Gewinde darf null sein oder {"mode":"external"|"internal","size":"M3"|"M4"|"M5"|"M6"|"M8"|"M10"|"M12"} und bei Innengewinden zusätzlich x,y,depth enthalten. Hohlkörper darf null sein oder {"wallThickness":2,"bottomThickness":3,"openTop":true}. Keine unbekannten Eigenschaften. Erfinde keine fehlenden kritischen Maße: frage zuerst nach. Prüfe Wandstärken, Randabstände und Kollisionen. Beschreibung:
+Regeln: Maße in mm; kind muss box, cylinder, sphere oder extrusion sein; bei extrusion enthält sketchPoints mindestens 3 XY-Paare und height ist die Extrusionshöhe; Bohrungen sind parallel zur Z-Achse und X/Y beziehen sich auf die Bauteilmitte; Sacklöcher dürfen zusätzlich "depth" enthalten; Gewinde darf null sein oder {"mode":"external"|"internal","size":"M3"|"M4"|"M5"|"M6"|"M8"|"M10"|"M12"} und bei Innengewinden zusätzlich x,y,depth enthalten. Hohlkörper darf null sein oder {"wallThickness":2,"bottomThickness":3,"openTop":true}. Keine unbekannten Eigenschaften. Erfinde keine fehlenden kritischen Maße: frage zuerst nach. Prüfe Wandstärken, Randabstände und Kollisionen. Beschreibung:
 ${aiDescription}`;
     void navigator.clipboard.writeText(prompt).then(() => setAiNotice('Konstruktions-Prompt kopiert. Öffne ChatGPT, füge ihn ein und ergänze bei Bedarf ein Bild.')).catch(() => setAiNotice('Kopieren nicht möglich. Markiere den Prompt und kopiere ihn manuell.'));
   };
@@ -240,12 +241,14 @@ ${aiDescription}`;
     try {
       const parsed = JSON.parse(aiJson) as PrimitiveParameters;
       parsed.hollow = parsed.hollow ?? null;
-      if (!parsed || !['box', 'cylinder', 'sphere'].includes(parsed.kind) ||
+      parsed.sketchPoints = parsed.sketchPoints ?? [];
+      if (!parsed || !['box', 'cylinder', 'sphere', 'extrusion'].includes(parsed.kind) ||
           !['none', 'fillet', 'chamfer'].includes(parsed.edgeTreatment) ||
           ![parsed.width, parsed.depth, parsed.height, parsed.diameter, parsed.edgeAmount].every((v) => Number.isFinite(v) && v > 0) ||
           !Array.isArray(parsed.holes) || parsed.holes.length > 32 ||
           !(parsed.thread === null || (parsed.thread && ['external', 'internal'].includes(parsed.thread.mode) && ['M3','M4','M5','M6','M8','M10','M12'].includes(parsed.thread.size))) ||
-          !(parsed.hollow === null || (parsed.hollow && Number.isFinite(parsed.hollow.wallThickness) && parsed.hollow.wallThickness > 0 && Number.isFinite(parsed.hollow.bottomThickness) && parsed.hollow.bottomThickness > 0 && typeof parsed.hollow.openTop === 'boolean'))) {
+          !(parsed.hollow === null || (parsed.hollow && Number.isFinite(parsed.hollow.wallThickness) && parsed.hollow.wallThickness > 0 && Number.isFinite(parsed.hollow.bottomThickness) && parsed.hollow.bottomThickness > 0 && typeof parsed.hollow.openTop === 'boolean')) ||
+          !Array.isArray(parsed.sketchPoints) || parsed.sketchPoints.some((point) => !Array.isArray(point) || point.length !== 2 || !point.every((v) => Number.isFinite(v))) || (parsed.kind === 'extrusion' && parsed.sketchPoints.length < 3)) {
         throw new Error('Das JSON entspricht nicht dem Anycube-CAD-Schema.');
       }
       setParams(parsed);
@@ -261,12 +264,12 @@ ${aiDescription}`;
     }
   };
 
-  const canEditEdges = params.kind !== 'sphere';
-  const canCreate = status === 'ready' && !busy;
+  const canEditEdges = params.kind !== 'sphere' && params.kind !== 'extrusion';
+  const canCreate = status === 'ready' && !busy && (params.kind !== 'extrusion' || params.sketchPoints.length >= 3);
 
   return <main className="app-shell">
     <header className="topbar">
-      <a className="brand" href="./" aria-label="Zur bisherigen Anycube-Oberfläche"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · KERNEL 1.6</small></span></a>
+      <a className="brand" href="./" aria-label="Zur bisherigen Anycube-Oberfläche"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · KERNEL 1.7</small></span></a>
       <div className="top-actions"><span className={`status ${status}`}><i />{status === 'ready' ? 'OpenCascade bereit' : status === 'error' ? 'Kernel-Fehler' : 'Initialisierung'}</span><a className="button button-quiet" href="./">Zur bisherigen Oberfläche</a></div>
     </header>
     <div className="workspace">
@@ -302,9 +305,9 @@ ${aiDescription}`;
         <div className="section-rule" /><p className="eyebrow">KANTENBEARBEITUNG</p>
         <label className="field-label">Bearbeitung<select value={params.edgeTreatment} disabled={!canEditEdges} onChange={(e) => update('edgeTreatment', e.target.value as EdgeTreatment)}><option value="none">Keine</option><option value="fillet">Abrundung</option><option value="chamfer">Fase</option></select></label>
         {params.edgeTreatment !== 'none' && <label className="field-label">Radius / Fasenmaß (mm)<input type="number" min="0.1" step="0.1" value={params.edgeAmount} onChange={(e) => update('edgeAmount', Number(e.target.value))} /></label>}
-        {!canEditEdges && <p className="small-note">Eine Kugel hat keine scharfen Kanten zum Abrunden oder Anfasen.</p>}
+        {!canEditEdges && <p className="small-note">Eine Kugel oder Skizzen-Extrusion hat hier keine auswählbaren Kanten zum Abrunden oder Anfasen.</p>}
         <div className="section-rule" /><p className="eyebrow">HOHLKÖRPER · WANDSTÄRKE</p>
-        <label className="check-row"><input type="checkbox" checked={params.hollow !== null} onChange={(e) => update('hollow', e.target.checked ? { wallThickness: 2, bottomThickness: 3, openTop: true } : null)} /> Hohlkörper aktivieren</label>
+        <label className="check-row"><input type="checkbox" checked={params.hollow !== null} disabled={params.kind === 'extrusion'} onChange={(e) => update('hollow', e.target.checked ? { wallThickness: 2, bottomThickness: 3, openTop: true } : null)} /> Hohlkörper aktivieren</label>
         {params.hollow && <>
           <label className="field-label">Wandstärke (mm)<input type="number" min="0.5" step="0.5" value={params.hollow.wallThickness} onChange={(e) => update('hollow', { ...params.hollow!, wallThickness: Number(e.target.value) })} /></label>
           {params.kind !== 'sphere' && <>
@@ -322,7 +325,7 @@ ${aiDescription}`;
           <label className="field-label">Position Y (mm)<input type="number" step="0.5" value={threadDraft.y} onChange={(e) => setThreadDraft((v) => ({ ...v, y: Number(e.target.value) }))} /></label>
           <label className="field-label">Gewindetiefe (mm)<input type="number" min="1" step="0.5" value={threadDraft.depth} onChange={(e) => setThreadDraft((v) => ({ ...v, depth: Number(e.target.value) }))} /></label>
         </div>}
-        <button className="tool add-hole" disabled={threadMode === 'external' ? params.kind !== 'cylinder' : params.kind === 'sphere'} onClick={applyThread}>+ {threadMode === 'external' ? 'Außengewinde' : 'Innengewinde'} anwenden</button>
+        <button className="tool add-hole" disabled={params.kind === 'extrusion' || (threadMode === 'external' ? params.kind !== 'cylinder' : params.kind === 'sphere')} onClick={applyThread}>+ {threadMode === 'external' ? 'Außengewinde' : 'Innengewinde'} anwenden</button>
         {params.thread && <p className="small-note">Aktiv: {params.thread.mode === 'external' ? 'Außengewinde' : 'Innengewinde'} {params.thread.size}{params.thread.mode === 'internal' ? ` · Tiefe ${params.thread.depth} mm` : ''}.</p>}
         <button className="tool" disabled={!params.thread} onClick={() => update('thread', null)}>Gewinde entfernen</button>
         <div className="section-rule" /><p className="eyebrow">BOHRUNGEN · NEU</p>
@@ -360,7 +363,7 @@ ${aiDescription}`;
         <div className="viewport" ref={viewportRef}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
         <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL, STEP oder 3MF exportierst.' : message)}</p></div>
       </section>
-      <aside className="panel info-panel"><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel</li><li>Abrundung und Fase an geeigneten Kanten</li><li>Bis zu 32 frei positionierte Durchgangsbohrungen</li><li>ISO-Metrik-Außen- und Innengewinde M3 bis M12 als echte Helix</li><li>Durchgangs- und Sacklochbohrungen mit einstellbarer Tiefe</li><li>Hohlkörper mit einstellbarer Wand-, Boden- und Deckelstärke</li><li>Automatische Prüfung von Randabständen und Überschneidungen</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL-, STEP- und 3MF-Export für den 3D-Druck</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Bohrungen werden als echte boolesche Volumenoperationen erzeugt.</div><div className="note warning">Sacklochgewinde, Wandstärken, 3MF-Export, Baugruppen und KI-Konstruktion folgen in weiteren Ausbaustufen.</div></aside>
+      <aside className="panel info-panel"><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel und 2D-Skizzen</li><li>Geschlossene 2D-Profile mit echter 3D-Extrusion</li><li>Abrundung und Fase an geeigneten Kanten</li><li>Bis zu 32 frei positionierte Durchgangsbohrungen</li><li>ISO-Metrik-Außen- und Innengewinde M3 bis M12 als echte Helix</li><li>Durchgangs- und Sacklochbohrungen mit einstellbarer Tiefe</li><li>Hohlkörper mit einstellbarer Wand-, Boden- und Deckelstärke</li><li>Automatische Prüfung von Randabständen und Überschneidungen</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL-, STEP- und 3MF-Export für den 3D-Druck</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Bohrungen werden als echte boolesche Volumenoperationen erzeugt.</div><div className="note warning">Sacklochgewinde, Baugruppen und weiterführende KI-Konstruktion folgen in weiteren Ausbaustufen.</div></aside>
     </div>
   </main>;
 }
