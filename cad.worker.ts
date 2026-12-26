@@ -25,7 +25,7 @@ async function initializeKernel() {
 }
 
 function validate(p: PrimitiveParameters) {
-  const values = [p.width, p.depth, p.height, p.diameter, p.edgeAmount, p.holeDiameter];
+  const values = [p.width, p.depth, p.height, p.diameter, p.edgeAmount];
   if (values.some((value) => !Number.isFinite(value) || value <= 0)) {
     throw new Error('Alle Maße müssen positive Zahlen größer als 0 sein.');
   }
@@ -45,8 +45,31 @@ function validate(p: PrimitiveParameters) {
   if (p.edgeTreatment !== 'none' && p.edgeAmount >= smallest / 2) {
     throw new Error('Abrundung/Fase ist zu groß. Wähle weniger als die Hälfte des kleinsten Maßes.');
   }
-  if (p.holeEnabled && p.holeDiameter >= (p.kind === 'box' ? Math.min(p.width, p.depth) : p.diameter)) {
-    throw new Error('Der Bohrungsdurchmesser muss kleiner als die Bauteilbreite sein.');
+  if (!Array.isArray(p.holes) || p.holes.length > 32) {
+    throw new Error('Es sind maximal 32 Bohrungen pro Bauteil möglich.');
+  }
+  const outerRadius = p.diameter / 2;
+  for (let i = 0; i < p.holes.length; i++) {
+    const hole = p.holes[i];
+    if (![hole.x, hole.y, hole.diameter].every(Number.isFinite) || hole.diameter <= 0 || hole.diameter > 2000) {
+      throw new Error(`Bohrung ${i + 1}: Bitte gültige Positionen und einen positiven Durchmesser eingeben.`);
+    }
+    const r = hole.diameter / 2;
+    if (p.kind === 'box' && (Math.abs(hole.x) + r >= p.width / 2 || Math.abs(hole.y) + r >= p.depth / 2)) {
+      throw new Error(`Bohrung ${i + 1} liegt zu nah an oder außerhalb der Bauteilkante.`);
+    }
+    if (p.kind === 'cylinder' && Math.hypot(hole.x, hole.y) + r >= outerRadius) {
+      throw new Error(`Bohrung ${i + 1} liegt zu nah am Rand des Zylinders.`);
+    }
+    if (p.kind === 'sphere' && Math.hypot(hole.x, hole.y) + r >= outerRadius) {
+      throw new Error(`Bohrung ${i + 1} liegt außerhalb der möglichen Durchgangsfläche der Kugel.`);
+    }
+    for (let j = 0; j < i; j++) {
+      const other = p.holes[j];
+      if (Math.hypot(hole.x - other.x, hole.y - other.y) < r + other.diameter / 2) {
+        throw new Error(`Bohrung ${i + 1} überschneidet sich mit Bohrung ${j + 1}.`);
+      }
+    }
   }
 }
 
@@ -61,12 +84,12 @@ function buildShape(p: PrimitiveParameters) {
   if (p.edgeTreatment === 'fillet') shape = shape.fillet(p.edgeAmount);
   if (p.edgeTreatment === 'chamfer') shape = shape.chamfer(p.edgeAmount);
 
-  if (p.holeEnabled) {
-    const radius = p.holeDiameter / 2;
+  for (const hole of p.holes) {
+    const radius = hole.diameter / 2;
     const length = p.kind === 'sphere' ? p.diameter + 2 : p.height + 2;
     const startZ = p.kind === 'sphere' ? -p.diameter / 2 - 1 : -1;
-    const centerX = p.kind === 'box' ? p.width / 2 : 0;
-    const centerY = p.kind === 'box' ? p.depth / 2 : 0;
+    const centerX = p.kind === 'box' ? p.width / 2 + hole.x : hole.x;
+    const centerY = p.kind === 'box' ? p.depth / 2 + hole.y : hole.y;
     const cutter = makeCylinder(radius, length, [centerX, centerY, startZ], [0, 0, 1]);
     shape = shape.cut(cutter);
   }
@@ -90,9 +113,10 @@ scope.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
     const stl = await shape.blobSTL({ tolerance: 0.08, angularTolerance: 0.08 }).arrayBuffer();
     const step = await shape.blobSTEP().arrayBuffer();
     const label = p.kind === 'box' ? 'Quader' : p.kind === 'cylinder' ? 'Zylinder' : 'Kugel';
+    const holeText = p.holes.length === 1 ? '1 Bohrung' : `${p.holes.length} Bohrungen`;
     const response: CadWorkerResponse = {
       id: request.id, type: 'primitive-result', status: 'ready',
-      message: `${label} als OpenCascade-Volumenkörper berechnet. STL und STEP wurden erzeugt.`,
+      message: `${label} als OpenCascade-Volumenkörper berechnet; ${holeText} berücksichtigt. STL und STEP wurden erzeugt.`,
       stl, step,
     };
     scope.postMessage(response, [stl, step]);
