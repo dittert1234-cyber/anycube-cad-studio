@@ -265,7 +265,7 @@ test('AI figure JSON builds a positioned multi-part assembly and exports 3MF', a
     targetHeight: 80,
     parts: [
       { id: 'body', name: 'Körper', kind: 'cylinder', dimensions: { diameter: 24, height: 40 }, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, parentId: null, assembly: 'union' },
-      { id: 'head', name: 'Kopf', kind: 'sphere', dimensions: { diameter: 20 }, position: { x: 0, y: 0, z: 30 }, rotation: { x: 0, y: 0, z: 0 }, parentId: 'body', assembly: 'union' },
+      { id: 'head', name: 'Kopf', kind: 'sphere', dimensions: { diameter: 20 }, position: { x: 0, y: 0, z: 28 }, rotation: { x: 0, y: 0, z: 0 }, parentId: 'body', assembly: 'union' },
       { id: 'hat', name: 'Hut', kind: 'cylinder', dimensions: { diameter: 26, height: 5 }, position: { x: 0, y: 0, z: 42 }, rotation: { x: 0, y: 0, z: 0 }, parentId: 'head', assembly: 'separate' }
     ]
   };
