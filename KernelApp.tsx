@@ -273,7 +273,7 @@ ${aiDescription}`;
     }
   };
 
-  const canEditEdges = params.kind !== 'sphere' && params.kind !== 'extrusion';
+  const canEditEdges = params.kind !== 'sphere';
   const canCreate = status === 'ready' && !busy && (params.kind !== 'extrusion' || params.sketchPoints.length >= 3);
 
   return <main className="app-shell">
@@ -321,7 +321,7 @@ ${aiDescription}`;
         <div className="section-rule" /><p className="eyebrow">KANTENBEARBEITUNG</p>
         <label className="field-label">Bearbeitung<select value={params.edgeTreatment} disabled={!canEditEdges} onChange={(e) => update('edgeTreatment', e.target.value as EdgeTreatment)}><option value="none">Keine</option><option value="fillet">Abrundung</option><option value="chamfer">Fase</option></select></label>
         {params.edgeTreatment !== 'none' && <label className="field-label">Radius / Fasenmaß (mm)<input type="number" min="0.1" step="0.1" value={params.edgeAmount} onChange={(e) => update('edgeAmount', Number(e.target.value))} /></label>}
-        {!canEditEdges && <p className="small-note">Eine Kugel oder Skizzen-Extrusion hat hier keine auswählbaren Kanten zum Abrunden oder Anfasen.</p>}
+        {!canEditEdges && <p className="small-note">Eine Kugel besitzt keine scharfen Außenkanten zum Abrunden oder Anfasen.</p>}
         <div className="section-rule" /><p className="eyebrow">HOHLKÖRPER · WANDSTÄRKE</p>
         <label className="check-row"><input type="checkbox" checked={params.hollow !== null} disabled={params.kind === 'extrusion'} onChange={(e) => update('hollow', e.target.checked ? { wallThickness: 2, bottomThickness: 3, openTop: true } : null)} /> Hohlkörper aktivieren</label>
         {params.hollow && <>
@@ -379,7 +379,7 @@ ${aiDescription}`;
         <div className="viewport" ref={viewportRef}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
         <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL, STEP oder 3MF exportierst.' : message)}</p></div>
       </section>
-      <aside className="panel info-panel"><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel und 2D-Skizzen</li><li>Geschlossene 2D-Profile mit echter 3D-Extrusion</li><li>Abrundung und Fase an geeigneten Kanten</li><li>Bis zu 32 frei positionierte Durchgangsbohrungen</li><li>ISO-Metrik-Außen- und Innengewinde M3 bis M12 als echte Helix</li><li>Durchgangs- und Sacklochbohrungen mit einstellbarer Tiefe</li><li>Hohlkörper mit einstellbarer Wand-, Boden- und Deckelstärke</li><li>Automatische Prüfung von Randabständen und Überschneidungen</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL-, STEP- und 3MF-Export für den 3D-Druck</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Bohrungen werden als echte boolesche Volumenoperationen erzeugt.</div><div className="note warning">Sacklochgewinde, Baugruppen und weiterführende KI-Konstruktion folgen in weiteren Ausbaustufen.</div></aside>
+      <aside className="panel info-panel"><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel und 2D-Skizzen</li><li>Geschlossene 2D-Profile mit echter 3D-Extrusion</li><li>Abrundung und Fase an geeigneten Kanten von Quadern, Zylindern und extrudierten Profilen</li><li>Bis zu 32 frei positionierte Durchgangsbohrungen</li><li>ISO-Metrik-Außen- und Innengewinde M3 bis M12 als echte Helix</li><li>Durchgangs- und Sacklochbohrungen mit einstellbarer Tiefe</li><li>Hohlkörper mit einstellbarer Wand-, Boden- und Deckelstärke</li><li>Automatische Prüfung von Randabständen und Überschneidungen</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL-, STEP- und 3MF-Export für den 3D-Druck</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Bohrungen werden als echte boolesche Volumenoperationen erzeugt.</div><div className="note warning">Sacklochgewinde, Baugruppen und weiterführende KI-Konstruktion folgen in weiteren Ausbaustufen.</div></aside>
     </div>
   </main>;
 }
