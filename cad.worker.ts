@@ -5,6 +5,7 @@ import wasmUrl from 'replicad-opencascadejs/wasm?url';
 import { setOC, makeBaseBox, makeCylinder, makeSphere } from 'replicad';
 // @ts-ignore replicad-threads ships its runtime bundle without TypeScript declarations.
 import { makeThread, metricThreadConfig } from 'replicad-threads';
+import { strToU8, zipSync } from 'fflate';
 import type { CadWorkerRequest, CadWorkerResponse, PrimitiveParameters } from './kernelTypes';
 
 const scope = self as DedicatedWorkerGlobalScope;
@@ -99,6 +100,75 @@ function validate(p: PrimitiveParameters) {
   }
 }
 
+function create3MF(stl: ArrayBuffer): ArrayBuffer {
+  if (stl.byteLength < 84) throw new Error('STL-Daten sind unvollständig; 3MF kann nicht erzeugt werden.');
+  const view = new DataView(stl);
+  const triangleCount = view.getUint32(80, true);
+  if (triangleCount < 1 || 84 + triangleCount * 50 !== stl.byteLength) {
+    throw new Error('Der CAD-Kern hat kein gültiges binäres STL geliefert; 3MF-Export abgebrochen.');
+  }
+
+  const vertexIndices = new Map<string, number>();
+  const vertices: string[] = [];
+  const triangles: string[] = [];
+  const format = (value: number) => Number(value.toFixed(6)).toString();
+  const getVertexIndex = (x: number, y: number, z: number) => {
+    const key = `${format(x)},${format(y)},${format(z)}`;
+    const existing = vertexIndices.get(key);
+    if (existing !== undefined) return existing;
+    const index = vertices.length;
+    vertexIndices.set(key, index);
+    vertices.push(`<vertex x="${format(x)}" y="${format(y)}" z="${format(z)}"/>`);
+    return index;
+  };
+
+  let offset = 84;
+  for (let i = 0; i < triangleCount; i++) {
+    offset += 12; // STL face normal
+    const indices: number[] = [];
+    for (let vertex = 0; vertex < 3; vertex++) {
+      const x = view.getFloat32(offset, true);
+      const y = view.getFloat32(offset + 4, true);
+      const z = view.getFloat32(offset + 8, true);
+      offset += 12;
+      if (![x, y, z].every(Number.isFinite)) throw new Error('STL enthält ungültige Koordinaten.');
+      indices.push(getVertexIndex(x, y, z));
+    }
+    offset += 2; // attribute byte count
+    triangles.push(`<triangle v1="${indices[0]}" v2="${indices[1]}" v3="${indices[2]}"/>`);
+  }
+
+  const modelXml = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <metadata name="Title">Anycube CAD Studio</metadata>
+  <metadata name="Application">Anycube CAD Studio</metadata>
+  <resources>
+    <object id="1" type="model" name="Anycube CAD Studio">
+      <mesh>
+        <vertices>${vertices.join('')}</vertices>
+        <triangles>${triangles.join('')}</triangles>
+      </mesh>
+    </object>
+  </resources>
+  <build><item objectid="1"/></build>
+</model>`;
+  const relationships = `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+</Relationships>`;
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Override PartName="/3D/3dmodel.model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+</Types>`;
+  const archive = zipSync({
+    '[Content_Types].xml': strToU8(contentTypes),
+    '_rels/.rels': strToU8(relationships),
+    '3D/3dmodel.model': strToU8(modelXml),
+  }, { level: 6 });
+  return archive.buffer.slice(archive.byteOffset, archive.byteOffset + archive.byteLength) as ArrayBuffer;
+}
+
 function buildShape(p: PrimitiveParameters) {
   validate(p);
   const threadConfig = p.thread?.mode === 'external' ? metricThreadConfig(p.thread.size, p.height, true, 0) : null;
@@ -156,6 +226,7 @@ scope.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
     const shape = buildShape(p);
     const stl = await shape.blobSTL({ tolerance: 0.08, angularTolerance: 0.08 }).arrayBuffer();
     const step = await shape.blobSTEP().arrayBuffer();
+    const threeMf = create3MF(stl);
     const label = p.kind === 'box' ? 'Quader' : p.kind === 'cylinder' ? 'Zylinder' : 'Kugel';
     const blindCount = p.holes.filter((hole) => hole.depth !== undefined).length;
     const holeText = p.holes.length === 1 ? '1 Bohrung' : `${p.holes.length} Bohrungen`;
@@ -163,10 +234,10 @@ scope.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
     const threadText = p.thread ? `; metrisches ${p.thread.mode === 'external' ? 'Außen' : 'Innen'}gewinde ${p.thread.size} als Helix erzeugt` : '';
     const response: CadWorkerResponse = {
       id: request.id, type: 'primitive-result', status: 'ready',
-      message: `${label} als OpenCascade-Volumenkörper berechnet; ${holeText} berücksichtigt${blindText}${threadText}. STL und STEP wurden erzeugt.`,
-      stl, step,
+      message: `${label} als OpenCascade-Volumenkörper berechnet; ${holeText} berücksichtigt${blindText}${threadText}. STL, STEP und 3MF wurden erzeugt.`,
+      stl, step, threeMf,
     };
-    scope.postMessage(response, [stl, step]);
+    scope.postMessage(response, [stl, step, threeMf]);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const response: CadWorkerResponse = request.type === 'initialize'
