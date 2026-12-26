@@ -1,5 +1,6 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js";
 import { OrbitControls } from "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/controls/OrbitControls.js";
+import { Brush, Evaluator, SUBTRACTION } from "https://esm.sh/three-bvh-csg@0.0.17?external=three";
 
 // Anycube CAD Studio v0.2 – echte 3D-Ansicht mit Three.js
 const viewport = document.getElementById("viewport");
@@ -45,6 +46,8 @@ const baseMaterial = new THREE.MeshStandardMaterial({
 
 let currentMesh = null;
 let currentShape = "box";
+let holes = [];
+const csgEvaluator = new Evaluator();
 const shapeNames = { box: "Quader", cylinder: "Zylinder", sphere: "Kugel" };
 const dimensionInputs = {
   width: document.getElementById("widthInput"),
@@ -72,6 +75,43 @@ function readDimensions() {
   return values;
 }
 
+function applyStoredHoles() {
+  if (!currentMesh || currentShape !== "box" || holes.length === 0) return;
+  const dimensions = readDimensions();
+  if (!dimensions) return;
+
+  for (const hole of holes) {
+    const radius = (hole.diameter * MM_TO_SCENE) / 2;
+    const bodyHeight = dimensions.height * MM_TO_SCENE;
+    const bodyWidth = dimensions.width * MM_TO_SCENE;
+    const bodyDepth = dimensions.depth * MM_TO_SCENE;
+    const x = hole.x * MM_TO_SCENE - bodyWidth / 2;
+    const z = hole.z * MM_TO_SCENE - bodyDepth / 2;
+
+    if (radius * 2 > Math.min(bodyWidth, bodyDepth) ||
+        Math.abs(x) + radius > bodyWidth / 2 ||
+        Math.abs(z) + radius > bodyDepth / 2) continue;
+
+    const cutDepth = hole.type === "through" ? bodyHeight + 0.04 : hole.depth * MM_TO_SCENE;
+    if (hole.type === "blind" && (cutDepth <= 0 || cutDepth > bodyHeight)) continue;
+
+    const cutterGeometry = new THREE.CylinderGeometry(radius, radius, cutDepth, 64);
+    const cutter = new Brush(cutterGeometry, new THREE.MeshBasicMaterial());
+    cutter.position.set(x, bodyHeight - cutDepth / 2, z);
+    cutter.updateMatrixWorld(true);
+
+    const target = new Brush(currentMesh.geometry, currentMesh.material);
+    target.position.copy(currentMesh.position);
+    target.updateMatrixWorld(true);
+
+    const result = csgEvaluator.evaluate(target, cutter, SUBTRACTION);
+    currentMesh.geometry.dispose();
+    currentMesh.geometry = result.geometry;
+    cutterGeometry.dispose();
+    cutter.material.dispose();
+  }
+}
+
 function createShape(type) {
   const dimensions = readDimensions();
   if (!dimensions) return;
@@ -83,6 +123,8 @@ function createShape(type) {
   }
 
   currentShape = type;
+  if (type !== "box") holes = [];
+
   const width = dimensions.width * MM_TO_SCENE;
   const depth = dimensions.depth * MM_TO_SCENE;
   const height = dimensions.height * MM_TO_SCENE;
@@ -104,12 +146,14 @@ function createShape(type) {
   currentMesh.receiveShadow = true;
   scene.add(currentMesh);
 
+  applyStoredHoles();
+
   objectType.textContent = shapeNames[type];
   selectionText.textContent = shapeNames[type] + " · " +
-    dimensions.width + " × " + dimensions.depth + " × " + dimensions.height + " mm";
+    dimensions.width + " × " + dimensions.depth + " × " + dimensions.height + " mm" +
+    (holes.length ? " · " + holes.length + " Bohrung(en)" : "");
 }
 
-// Live-Aktualisierung: Das Modell wird bei jeder gültigen Eingabe neu aufgebaut.
 Object.values(dimensionInputs).forEach((input) => {
   input.addEventListener("input", () => createShape(currentShape));
 });
@@ -154,6 +198,7 @@ document.getElementById("newProjectBtn").addEventListener("click", () => {
   dimensionInputs.width.value = "100";
   dimensionInputs.depth.value = "100";
   dimensionInputs.height.value = "100";
+  holes = [];
   createShape("box");
   document.querySelectorAll(".tool[data-shape]").forEach((item) => {
     item.classList.toggle("active", item.dataset.shape === "box");
@@ -161,6 +206,55 @@ document.getElementById("newProjectBtn").addEventListener("click", () => {
   camera.position.set(6, 5, 7);
   controls.target.set(0, 0.8, 0);
   controls.update();
+});
+
+const holeTypeInput = document.getElementById("holeType");
+const blindDepthWrap = document.getElementById("blindDepthWrap");
+const holeStatus = document.getElementById("holeStatus");
+
+holeTypeInput.addEventListener("change", () => {
+  blindDepthWrap.hidden = holeTypeInput.value !== "blind";
+});
+
+document.getElementById("addHoleBtn").addEventListener("click", () => {
+  if (currentShape !== "box") {
+    holeStatus.textContent = "Bohrungen sind in dieser Version zunächst nur beim Quader verfügbar.";
+    return;
+  }
+  const dimensions = readDimensions();
+  const diameter = Number(document.getElementById("holeDiameter").value);
+  const x = Number(document.getElementById("holeX").value);
+  const z = Number(document.getElementById("holeZ").value);
+  const type = holeTypeInput.value;
+  const depth = Number(document.getElementById("holeDepth").value);
+
+  if (!dimensions || !Number.isFinite(diameter) || diameter <= 0 ||
+      !Number.isFinite(x) || !Number.isFinite(z) ||
+      (type === "blind" && (!Number.isFinite(depth) || depth <= 0))) {
+    holeStatus.textContent = "Bitte gültige positive Maße eingeben.";
+    return;
+  }
+  const radius = diameter / 2;
+  if (diameter > Math.min(dimensions.width, dimensions.depth) ||
+      x < radius || x > dimensions.width - radius ||
+      z < radius || z > dimensions.depth - radius) {
+    holeStatus.textContent = "Die Bohrung liegt außerhalb der Oberseite oder ist zu groß.";
+    return;
+  }
+  if (type === "blind" && depth >= dimensions.height) {
+    holeStatus.textContent = "Ein Sackloch muss flacher als die Bauteilhöhe sein.";
+    return;
+  }
+
+  holes.push({ diameter, x, z, type, depth: type === "blind" ? depth : dimensions.height });
+  createShape("box");
+  holeStatus.textContent = "Bohrung hinzugefügt. Insgesamt: " + holes.length;
+});
+
+document.getElementById("clearHolesBtn").addEventListener("click", () => {
+  holes = [];
+  createShape(currentShape);
+  holeStatus.textContent = "Alle Bohrungen wurden entfernt.";
 });
 
 document.getElementById("promptBtn").addEventListener("click", () => {

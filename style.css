@@ -78,3 +78,6 @@ textarea { min-height:92px; resize:vertical; font-size:12px; }
 .dimension-grid { display:grid; grid-template-columns:1fr 92px; gap:7px 10px; align-items:center; margin-top:12px; }
 .dimension-grid label { margin:0; color:var(--muted); font-size:11px; }
 .dimension-grid input { min-width:0; padding:7px; font-size:12px; }
+
+#holePanel input, #holePanel select { margin-bottom: 2px; }
+#holePanel [hidden] { display: none !important; }

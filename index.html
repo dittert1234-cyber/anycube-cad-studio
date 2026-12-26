@@ -22,7 +22,7 @@
 
   <main class="workspace">
     <aside class="sidebar">
-      <div class="panel-heading"><span>WERKZEUGE</span><span class="muted">V 0.3.1</span></div>
+      <div class="panel-heading"><span>WERKZEUGE</span><span class="muted">V 0.4</span></div>
       <section class="tool-group">
         <h2>Grundkörper</h2>
         <button class="tool active" data-shape="box"><span class="tool-icon">▰</span> Quader</button>
@@ -86,6 +86,27 @@
         </div>
         <p class="muted tiny" id="dimensionStatus" aria-live="polite">Maße werden direkt auf das 3D-Modell angewendet.</p>
         <div class="parameter-row"><span>3D-Engine</span><strong class="status-text">Three.js</strong></div>
+      </div>
+      <div class="property-card" id="holePanel">
+        <h2>Bohrung hinzufügen</h2>
+        <label for="holeDiameter">Durchmesser (mm)</label>
+        <input id="holeDiameter" type="number" min="1" max="2000" step="1" value="10">
+        <label for="holeX">Position X auf der Oberseite (mm)</label>
+        <input id="holeX" type="number" step="1" value="50">
+        <label for="holeZ">Position Z auf der Oberseite (mm)</label>
+        <input id="holeZ" type="number" step="1" value="50">
+        <label for="holeType">Bohrungsart</label>
+        <select id="holeType">
+          <option value="through">Durchgangsbohrung</option>
+          <option value="blind">Sackloch</option>
+        </select>
+        <div id="blindDepthWrap" hidden>
+          <label for="holeDepth">Sacklochtiefe (mm)</label>
+          <input id="holeDepth" type="number" min="1" max="2000" step="1" value="20">
+        </div>
+        <button class="button button-primary full" id="addHoleBtn">Bohrung erzeugen</button>
+        <button class="button button-quiet full" id="clearHolesBtn">Alle Bohrungen entfernen</button>
+        <p class="muted tiny" id="holeStatus" aria-live="polite">Bohrungen werden als echte Geometrieoperation ausgeschnitten.</p>
       </div>
       <div class="property-card">
         <h2>KI-Assistent</h2>
