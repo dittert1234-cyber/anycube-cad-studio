@@ -216,7 +216,6 @@ export default function App() {
 Regeln: Maße in mm; kind muss box, cylinder oder sphere sein; Bohrungen sind parallel zur Z-Achse und X/Y beziehen sich auf die Bauteilmitte; Sacklöcher dürfen zusätzlich "depth" enthalten; Gewinde darf null sein oder {"mode":"external"|"internal","size":"M3"|"M4"|"M5"|"M6"|"M8"|"M10"|"M12"} und bei Innengewinden zusätzlich x,y,depth enthalten. Keine unbekannten Eigenschaften. Erfinde keine fehlenden kritischen Maße: frage zuerst nach. Prüfe Wandstärken, Randabstände und Kollisionen. Beschreibung:
 ${aiDescription}`;
     void navigator.clipboard.writeText(prompt).then(() => setAiNotice('Konstruktions-Prompt kopiert. Öffne ChatGPT, füge ihn ein und ergänze bei Bedarf ein Bild.')).catch(() => setAiNotice('Kopieren nicht möglich. Markiere den Prompt und kopiere ihn manuell.'));
-    setAiJson(prompt);
   };
 
   const importAiJson = () => {
