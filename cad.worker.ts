@@ -99,19 +99,35 @@ function validate(p: PrimitiveParameters) {
   if (p.kind === 'extrusion') {
     validateSketch(p.sketchPoints);
     if (p.height > 2000) throw new Error('Die Extrusionshöhe darf maximal 2000 mm betragen.');
-    if (p.edgeTreatment !== 'none') throw new Error('Kantenbearbeitung für Skizzen-Extrusionen folgt in einer späteren Ausbaustufe.');
     if (p.thread) throw new Error('Gewinde auf Skizzen-Extrusionen sind noch nicht verfügbar.');
     if (p.hollow) throw new Error('Hohlkörper aus Skizzen-Extrusionen folgen in einer späteren Ausbaustufe.');
   }
   if (p.kind === 'sphere' && p.diameter > 2000) {
     throw new Error('Der Kugeldurchmesser darf maximal 2000 mm betragen.');
   }
-  if (p.edgeTreatment !== 'none' && (p.kind === 'sphere' || p.kind === 'extrusion')) {
-    throw new Error('Eine Kugel oder Skizzen-Extrusion besitzt in dieser Ausbaustufe keine auswählbaren Außenkanten für Abrundung oder Fase.');
+  if (p.edgeTreatment !== 'none' && p.kind === 'sphere') {
+    throw new Error('Eine Kugel besitzt keine scharfen Außenkanten für eine Abrundung oder Fase.');
   }
-  const smallest = p.kind === 'box' ? Math.min(p.width, p.depth, p.height) : p.kind === 'extrusion' ? p.height : Math.min(p.diameter, p.height);
+  const sketchBounds = p.kind === 'extrusion' ? {
+    width: Math.max(...p.sketchPoints.map(([x]) => x)) - Math.min(...p.sketchPoints.map(([x]) => x)),
+    depth: Math.max(...p.sketchPoints.map(([, y]) => y)) - Math.min(...p.sketchPoints.map(([, y]) => y)),
+  } : null;
+  const smallest = p.kind === 'box' ? Math.min(p.width, p.depth, p.height) : p.kind === 'extrusion' ? Math.min(p.height, sketchBounds!.width, sketchBounds!.depth) : Math.min(p.diameter, p.height);
   if (p.edgeTreatment !== 'none' && p.edgeAmount >= smallest / 2) {
     throw new Error('Abrundung/Fase ist zu groß. Wähle weniger als die Hälfte des kleinsten Maßes.');
+  }
+  if (p.booleanOperation) {
+    const operand = p.booleanOperation;
+    if (!['union', 'subtract', 'intersect'].includes(operand.operation) || !['box', 'cylinder', 'sphere'].includes(operand.kind)) {
+      throw new Error('Die boolesche Operation oder die Form des zweiten Körpers ist ungültig.');
+    }
+    const dimensions = operand.kind === 'box'
+      ? [operand.width, operand.depth, operand.height]
+      : operand.kind === 'cylinder' ? [operand.diameter, operand.height] : [operand.diameter];
+    if (dimensions.some((value) => !Number.isFinite(value) || value <= 0 || value > 2000) ||
+        ![operand.x, operand.y, operand.z].every((value) => Number.isFinite(value) && Math.abs(value) <= 5000)) {
+      throw new Error('Maße des zweiten Körpers müssen zwischen 0 und 2000 mm liegen; Positionen zwischen −5000 und +5000 mm.');
+    }
   }
   if (!Array.isArray(p.holes) || p.holes.length > 32) {
     throw new Error('Es sind maximal 32 Bohrungen pro Bauteil möglich.');
@@ -303,6 +319,22 @@ function buildShape(p: PrimitiveParameters) {
     shape = shape.fuse(internalHelix);
   }
 
+  if (p.booleanOperation) {
+    const operand = p.booleanOperation;
+    let tool = operand.kind === 'box'
+      ? makeBaseBox(operand.width, operand.depth, operand.height).translate([
+          operand.x - operand.width / 2,
+          operand.y - operand.depth / 2,
+          operand.z,
+        ])
+      : operand.kind === 'cylinder'
+        ? makeCylinder(operand.diameter / 2, operand.height, [operand.x, operand.y, operand.z], [0, 0, 1])
+        : makeSphere(operand.diameter / 2).translate([operand.x, operand.y, operand.z]);
+    if (operand.operation === 'union') shape = shape.fuse(tool);
+    else if (operand.operation === 'subtract') shape = shape.cut(tool);
+    else shape = shape.intersect(tool);
+  }
+
   for (const hole of p.holes) {
     const radius = hole.diameter / 2;
     const length = p.kind === 'sphere' ? p.diameter + 2 : (hole.depth ?? p.height) + 1;
@@ -337,10 +369,11 @@ scope.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
     const holeText = p.holes.length === 1 ? '1 Bohrung' : `${p.holes.length} Bohrungen`;
     const blindText = blindCount ? `, davon ${blindCount} Sackloch${blindCount === 1 ? '' : 'bohrungen'}` : '';
     const threadText = p.thread ? `; metrisches ${p.thread.mode === 'external' ? 'Außen' : 'Innen'}gewinde ${p.thread.size} als Helix erzeugt` : '';
+    const booleanText = p.booleanOperation ? `; boolesche ${p.booleanOperation.operation === 'union' ? 'Vereinigung' : p.booleanOperation.operation === 'subtract' ? 'Differenz' : 'Schnittmenge'} mit zweitem ${p.booleanOperation.kind === 'box' ? 'Quader' : p.booleanOperation.kind === 'cylinder' ? 'Zylinder' : 'Kugel'} berechnet` : '';
     const hollowText = p.hollow ? `; Hohlkörper mit ${p.hollow.wallThickness} mm Wandstärke${p.kind === 'sphere' ? '' : ` und ${p.hollow.bottomThickness} mm Bodenstärke (${p.hollow.openTop ? 'oben offen' : 'geschlossen'})`}` : '';
     const response: CadWorkerResponse = {
       id: request.id, type: 'primitive-result', status: 'ready',
-      message: `${label} als OpenCascade-Volumenkörper berechnet; ${holeText} berücksichtigt${blindText}${threadText}${hollowText}. STL, STEP und 3MF wurden erzeugt.`,
+      message: `${label} als OpenCascade-Volumenkörper berechnet; ${holeText} berücksichtigt${blindText}${threadText}${hollowText}${booleanText}. STL, STEP und 3MF wurden erzeugt.`,
       stl, step, threeMf,
     };
     scope.postMessage(response, [stl, step, threeMf]);

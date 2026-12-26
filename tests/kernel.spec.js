@@ -170,3 +170,84 @@ test('ChatGPT CAD JSON can be imported as a real parametric cylinder', async ({ 
   await page.getByRole('button', { name: '3D-Modell berechnen' }).click();
   await expect(page.locator('.message p')).toContainText('Zylinder als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
 });
+
+
+test('2D sketch profiles accept exact editable XY coordinates', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.goto('/kernel.html');
+  await expect(page.locator('.status')).toContainText('OpenCascade bereit', { timeout: 120000 });
+  await page.getByRole('button', { name: 'Skizze', exact: true }).click();
+  const canvas = page.locator('.sketch-canvas');
+  const bounds = await canvas.boundingBox();
+  if (!bounds) throw new Error('Skizzenfläche ist nicht sichtbar.');
+  await canvas.click({ position: { x: bounds.width * 100 / 320, y: bounds.height * 205 / 320 } });
+  await canvas.click({ position: { x: bounds.width * 220 / 320, y: bounds.height * 205 / 320 } });
+  await canvas.click({ position: { x: bounds.width * 160 / 320, y: bounds.height * 100 / 320 } });
+  await page.getByLabel('Punkt 1 X (mm)').fill('-18');
+  await page.getByLabel('Punkt 1 Y (mm)').fill('-12');
+  await page.getByLabel('Punkt 2 X (mm)').fill('18');
+  await page.getByLabel('Punkt 2 Y (mm)').fill('-12');
+  await page.getByLabel('Punkt 3 X (mm)').fill('0');
+  await page.getByLabel('Punkt 3 Y (mm)').fill('18');
+  await expect(page.getByLabel('Punkt 1 X (mm)')).toHaveValue('-18');
+  await expect(page.getByLabel('Punkt 3 Y (mm)')).toHaveValue('18');
+  await page.getByRole('button', { name: '3D-Modell berechnen' }).click();
+  await expect(page.locator('.message p')).toContainText('Skizzen-Extrusion als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
+  await expect(page.getByRole('button', { name: 'STL', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '3MF', exact: true })).toBeEnabled();
+});
+
+
+test('extruded sketch profiles support real fillets and chamfers', async ({ page }) => {
+  test.setTimeout(240000);
+  await page.goto('/kernel.html');
+  await expect(page.locator('.status')).toContainText('OpenCascade bereit', { timeout: 120000 });
+  await page.getByRole('button', { name: 'Skizze', exact: true }).click();
+  const canvas = page.locator('.sketch-canvas');
+  const bounds = await canvas.boundingBox();
+  if (!bounds) throw new Error('Skizzenfläche ist nicht sichtbar.');
+  for (const [x, y] of [[100, 100], [220, 100], [220, 220], [100, 220]]) {
+    await canvas.click({ position: { x: bounds.width * x / 320, y: bounds.height * y / 320 } });
+  }
+  await page.getByLabel('Bearbeitung').selectOption('fillet');
+  await page.getByLabel('Radius / Fasenmaß (mm)').fill('1');
+  await page.getByRole('button', { name: '3D-Modell berechnen' }).click();
+  await expect(page.locator('.message p')).toContainText('Skizzen-Extrusion als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
+  await expect(page.getByRole('button', { name: 'STL', exact: true })).toBeEnabled();
+
+  await page.getByLabel('Bearbeitung').selectOption('chamfer');
+  await page.getByRole('button', { name: '3D-Modell berechnen' }).click();
+  await expect(page.locator('.message p')).toContainText('Skizzen-Extrusion als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
+  await expect(page.getByRole('button', { name: 'STEP', exact: true })).toBeEnabled();
+});
+
+
+test('boolean second body supports union, subtraction and intersection', async ({ page }) => {
+  test.setTimeout(300000);
+  await page.goto('/kernel.html');
+  await expect(page.locator('.status')).toContainText('OpenCascade bereit', { timeout: 120000 });
+  await page.getByLabel('Breite X (mm)').fill('40');
+  await page.getByLabel('Tiefe Y (mm)').fill('30');
+  await page.getByLabel('Höhe Z (mm)').fill('20');
+  await page.getByLabel('Zweiten Körper verwenden').check();
+  await page.getByLabel('Zweiter Körper Durchmesser').fill('12');
+  await page.getByLabel('Zweiter Körper Höhe Z').fill('25');
+  await page.getByLabel('Zweiter Körper Position X').fill('20');
+  await page.getByLabel('Zweiter Körper Position Y').fill('15');
+  await page.getByLabel('Zweiter Körper Position Z').fill('-2');
+
+  const build = page.getByRole('button', { name: '3D-Modell berechnen' });
+  const status = page.locator('.message p');
+  await page.getByLabel('Boolesche Operation').selectOption('subtract');
+  await build.click();
+  await expect(status).toContainText('boolesche Differenz mit zweitem Zylinder berechnet', { timeout: 120000 });
+  await expect(page.getByRole('button', { name: 'STEP', exact: true })).toBeEnabled();
+
+  await page.getByLabel('Boolesche Operation').selectOption('union');
+  await build.click();
+  await expect(status).toContainText('boolesche Vereinigung mit zweitem Zylinder berechnet', { timeout: 120000 });
+
+  await page.getByLabel('Boolesche Operation').selectOption('intersect');
+  await build.click();
+  await expect(status).toContainText('boolesche Schnittmenge mit zweitem Zylinder berechnet', { timeout: 120000 });
+});

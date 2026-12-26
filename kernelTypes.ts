@@ -5,6 +5,7 @@ export type HoleDefinition = { id: string; x: number; y: number; diameter: numbe
 export type ThreadSize = 'M3' | 'M4' | 'M5' | 'M6' | 'M8' | 'M10' | 'M12';
 export type ThreadDefinition = { mode: 'external' | 'internal'; size: ThreadSize; x?: number; y?: number; depth?: number };
 export type HollowDefinition = { wallThickness: number; bottomThickness: number; openTop: boolean };
+export type BooleanDefinition = { operation: 'union' | 'subtract' | 'intersect'; kind: 'box' | 'cylinder' | 'sphere'; width: number; depth: number; height: number; diameter: number; x: number; y: number; z: number };
 export type PrimitiveParameters = {
   kind: PrimitiveKind;
   width: number;
@@ -17,6 +18,7 @@ export type PrimitiveParameters = {
   thread: ThreadDefinition | null;
   hollow: HollowDefinition | null;
   sketchPoints: SketchPoint[];
+  booleanOperation: BooleanDefinition | null;
 };
 export type CadKernelStatus = 'not-initialized' | 'initializing' | 'ready' | 'error';
 export type CadWorkerCommand =

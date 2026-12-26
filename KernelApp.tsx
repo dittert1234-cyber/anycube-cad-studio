@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { KernelClient } from './kernelClient';
-import type { CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters, ThreadSize } from './kernelTypes';
+import type { BooleanDefinition, CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters, ThreadSize } from './kernelTypes';
 
 const names: Record<PrimitiveKind, string> = { box: 'Quader', cylinder: 'Zylinder', sphere: 'Kugel', extrusion: 'Skizze' };
 const initial: PrimitiveParameters = {
   kind: 'box', width: 40, depth: 30, height: 20, diameter: 30,
-  edgeTreatment: 'none', edgeAmount: 2, holes: [], thread: null, hollow: null, sketchPoints: [],
+  edgeTreatment: 'none', edgeAmount: 2, holes: [], thread: null, hollow: null, sketchPoints: [], booleanOperation: null,
 };
 
 export default function App() {
@@ -146,6 +146,15 @@ export default function App() {
     if (last && Math.hypot(last[0] - x, last[1] - y) < 0.25) return;
     update('sketchPoints', [...params.sketchPoints, [x, y] as [number, number]]);
   };
+  const updateSketchPoint = (index: number, axis: 0 | 1, value: number) => {
+    if (!Number.isFinite(value) || value < -50 || value > 50) return;
+    update('sketchPoints', params.sketchPoints.map((point, pointIndex) => {
+      if (pointIndex !== index) return point;
+      const next: [number, number] = [...point];
+      next[axis] = value;
+      return next;
+    }));
+  };
   const sketchSvgPoints = params.sketchPoints.map(([x, y]) => (160 + x * 3) + ',' + (160 - y * 3)).join(' ');
 
   const addHole = () => {
@@ -230,9 +239,10 @@ export default function App() {
   "holes": [{"id":"1","x":0,"y":0,"diameter":6}],
   "thread": null,
   "hollow": null,
-  "sketchPoints": []
+  "sketchPoints": [],
+  "booleanOperation": null
 }
-Regeln: Maße in mm; kind muss box, cylinder, sphere oder extrusion sein; bei extrusion enthält sketchPoints mindestens 3 XY-Paare und height ist die Extrusionshöhe; Bohrungen sind parallel zur Z-Achse und X/Y beziehen sich auf die Bauteilmitte; Sacklöcher dürfen zusätzlich "depth" enthalten; Gewinde darf null sein oder {"mode":"external"|"internal","size":"M3"|"M4"|"M5"|"M6"|"M8"|"M10"|"M12"} und bei Innengewinden zusätzlich x,y,depth enthalten. Hohlkörper darf null sein oder {"wallThickness":2,"bottomThickness":3,"openTop":true}. Keine unbekannten Eigenschaften. Erfinde keine fehlenden kritischen Maße: frage zuerst nach. Prüfe Wandstärken, Randabstände und Kollisionen. Beschreibung:
+Regeln: Maße in mm; kind muss box, cylinder, sphere oder extrusion sein; bei extrusion enthält sketchPoints mindestens 3 XY-Paare und height ist die Extrusionshöhe; Bohrungen sind parallel zur Z-Achse und X/Y beziehen sich auf die Bauteilmitte; Sacklöcher dürfen zusätzlich "depth" enthalten; Gewinde darf null sein oder {"mode":"external"|"internal","size":"M3"|"M4"|"M5"|"M6"|"M8"|"M10"|"M12"} und bei Innengewinden zusätzlich x,y,depth enthalten. Hohlkörper darf null sein oder {"wallThickness":2,"bottomThickness":3,"openTop":true}. booleanOperation darf null sein oder {"operation":"subtract","kind":"cylinder","width":10,"depth":10,"height":25,"diameter":10,"x":0,"y":0,"z":0}. Keine unbekannten Eigenschaften. Erfinde keine fehlenden kritischen Maße: frage zuerst nach. Prüfe Wandstärken, Randabstände und Kollisionen. Beschreibung:
 ${aiDescription}`;
     void navigator.clipboard.writeText(prompt).then(() => setAiNotice('Konstruktions-Prompt kopiert. Öffne ChatGPT, füge ihn ein und ergänze bei Bedarf ein Bild.')).catch(() => setAiNotice('Kopieren nicht möglich. Markiere den Prompt und kopiere ihn manuell.'));
   };
@@ -242,13 +252,15 @@ ${aiDescription}`;
       const parsed = JSON.parse(aiJson) as PrimitiveParameters;
       parsed.hollow = parsed.hollow ?? null;
       parsed.sketchPoints = parsed.sketchPoints ?? [];
+      parsed.booleanOperation = parsed.booleanOperation ?? null;
       if (!parsed || !['box', 'cylinder', 'sphere', 'extrusion'].includes(parsed.kind) ||
           !['none', 'fillet', 'chamfer'].includes(parsed.edgeTreatment) ||
           ![parsed.width, parsed.depth, parsed.height, parsed.diameter, parsed.edgeAmount].every((v) => Number.isFinite(v) && v > 0) ||
           !Array.isArray(parsed.holes) || parsed.holes.length > 32 ||
           !(parsed.thread === null || (parsed.thread && ['external', 'internal'].includes(parsed.thread.mode) && ['M3','M4','M5','M6','M8','M10','M12'].includes(parsed.thread.size))) ||
           !(parsed.hollow === null || (parsed.hollow && Number.isFinite(parsed.hollow.wallThickness) && parsed.hollow.wallThickness > 0 && Number.isFinite(parsed.hollow.bottomThickness) && parsed.hollow.bottomThickness > 0 && typeof parsed.hollow.openTop === 'boolean')) ||
-          !Array.isArray(parsed.sketchPoints) || parsed.sketchPoints.some((point) => !Array.isArray(point) || point.length !== 2 || !point.every((v) => Number.isFinite(v))) || (parsed.kind === 'extrusion' && parsed.sketchPoints.length < 3)) {
+          !Array.isArray(parsed.sketchPoints) || parsed.sketchPoints.some((point) => !Array.isArray(point) || point.length !== 2 || !point.every((v) => Number.isFinite(v))) || (parsed.kind === 'extrusion' && parsed.sketchPoints.length < 3) ||
+          !(parsed.booleanOperation === null || (parsed.booleanOperation && ['union','subtract','intersect'].includes(parsed.booleanOperation.operation) && ['box','cylinder','sphere'].includes(parsed.booleanOperation.kind) && [parsed.booleanOperation.width,parsed.booleanOperation.depth,parsed.booleanOperation.height,parsed.booleanOperation.diameter,parsed.booleanOperation.x,parsed.booleanOperation.y,parsed.booleanOperation.z].every(Number.isFinite)))) {
         throw new Error('Das JSON entspricht nicht dem Anycube-CAD-Schema.');
       }
       setParams(parsed);
@@ -264,12 +276,12 @@ ${aiDescription}`;
     }
   };
 
-  const canEditEdges = params.kind !== 'sphere' && params.kind !== 'extrusion';
+  const canEditEdges = params.kind !== 'sphere';
   const canCreate = status === 'ready' && !busy && (params.kind !== 'extrusion' || params.sketchPoints.length >= 3);
 
   return <main className="app-shell">
     <header className="topbar">
-      <a className="brand" href="./" aria-label="Zur bisherigen Anycube-Oberfläche"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · KERNEL 1.7</small></span></a>
+      <a className="brand" href="./" aria-label="Zur bisherigen Anycube-Oberfläche"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · KERNEL 1.9</small></span></a>
       <div className="top-actions"><span className={`status ${status}`}><i />{status === 'ready' ? 'OpenCascade bereit' : status === 'error' ? 'Kernel-Fehler' : 'Initialisierung'}</span><a className="button button-quiet" href="./">Zur bisherigen Oberfläche</a></div>
     </header>
     <div className="workspace">
@@ -301,11 +313,35 @@ ${aiDescription}`;
           </svg>
           <div className="sketch-actions"><button className="tool" disabled={params.sketchPoints.length === 0} onClick={() => update('sketchPoints', params.sketchPoints.slice(0, -1))}>Letzten Punkt entfernen</button><button className="tool" disabled={params.sketchPoints.length === 0} onClick={() => update('sketchPoints', [])}>Skizze leeren</button></div>
           <p className="small-note">{params.sketchPoints.length} Punkte · {params.sketchPoints.length >= 3 ? 'Profil kann extrudiert werden.' : 'Mindestens 3 Punkte erforderlich.'}</p>
+          {params.sketchPoints.length > 0 && <div className="sketch-point-list" aria-label="Skizzenpunkte mit exakten Maßen">
+            {params.sketchPoints.map(([x, y], index) => <div className="sketch-point-row" key={index}>
+              <b>P{index + 1}</b>
+              <label>X <input aria-label={`Punkt ${index + 1} X (mm)`} type="number" min="-50" max="50" step="0.5" value={x} onChange={(e) => updateSketchPoint(index, 0, Number(e.target.value))} /></label>
+              <label>Y <input aria-label={`Punkt ${index + 1} Y (mm)`} type="number" min="-50" max="50" step="0.5" value={y} onChange={(e) => updateSketchPoint(index, 1, Number(e.target.value))} /></label>
+            </div>)}
+          </div>}
+        </>}
+        <div className="section-rule" /><p className="eyebrow">MEHRKÖRPER · BOOLESCHE OPERATIONEN</p>
+        <label className="check-row"><input type="checkbox" checked={params.booleanOperation !== null} onChange={(e) => update('booleanOperation', e.target.checked ? { operation: 'subtract', kind: 'cylinder', width: 10, depth: 10, height: 25, diameter: 10, x: 0, y: 0, z: 0 } : null)} /> Zweiten Körper verwenden</label>
+        {params.booleanOperation && <>
+          <label className="field-label">Boolesche Operation<select aria-label="Boolesche Operation" value={params.booleanOperation.operation} onChange={(e) => update('booleanOperation', { ...params.booleanOperation!, operation: e.target.value as BooleanDefinition['operation'] })}><option value="union">Vereinigung – Körper verbinden</option><option value="subtract">Differenz – zweiten Körper abziehen</option><option value="intersect">Schnittmenge – gemeinsame Fläche</option></select></label>
+          <label className="field-label">Zweiter Körper<select aria-label="Form des zweiten Körpers" value={params.booleanOperation.kind} onChange={(e) => update('booleanOperation', { ...params.booleanOperation!, kind: e.target.value as BooleanDefinition['kind'] })}><option value="box">Quader</option><option value="cylinder">Zylinder</option><option value="sphere">Kugel</option></select></label>
+          {params.booleanOperation.kind === 'box' ? <>
+            <label className="field-label">Breite X (mm)<input aria-label="Zweiter Körper Breite X" type="number" min="0.5" max="2000" value={params.booleanOperation.width} onChange={(e) => update('booleanOperation', { ...params.booleanOperation!, width: Number(e.target.value) })} /></label>
+            <label className="field-label">Tiefe Y (mm)<input aria-label="Zweiter Körper Tiefe Y" type="number" min="0.5" max="2000" value={params.booleanOperation.depth} onChange={(e) => update('booleanOperation', { ...params.booleanOperation!, depth: Number(e.target.value) })} /></label>
+          </> : <label className="field-label">Durchmesser (mm)<input aria-label="Zweiter Körper Durchmesser" type="number" min="0.5" max="2000" value={params.booleanOperation.diameter} onChange={(e) => update('booleanOperation', { ...params.booleanOperation!, diameter: Number(e.target.value) })} /></label>}
+          {params.booleanOperation.kind !== 'sphere' && <label className="field-label">Höhe Z (mm)<input aria-label="Zweiter Körper Höhe Z" type="number" min="0.5" max="2000" value={params.booleanOperation.height} onChange={(e) => update('booleanOperation', { ...params.booleanOperation!, height: Number(e.target.value) })} /></label>}
+          <p className="small-note">Position des zweiten Körpers in mm: X/Y legen die Mitte fest, Z die Unterkante (bei Kugeln den Mittelpunkt). Der Ursprung richtet sich nach dem gewählten Grundkörper.</p>
+          <div className="hole-draft">
+            <label className="field-label">Position X (mm)<input aria-label="Zweiter Körper Position X" type="number" step="0.5" value={params.booleanOperation.x} onChange={(e) => update('booleanOperation', { ...params.booleanOperation!, x: Number(e.target.value) })} /></label>
+            <label className="field-label">Position Y (mm)<input aria-label="Zweiter Körper Position Y" type="number" step="0.5" value={params.booleanOperation.y} onChange={(e) => update('booleanOperation', { ...params.booleanOperation!, y: Number(e.target.value) })} /></label>
+            <label className="field-label">Position Z (mm)<input aria-label="Zweiter Körper Position Z" type="number" step="0.5" value={params.booleanOperation.z} onChange={(e) => update('booleanOperation', { ...params.booleanOperation!, z: Number(e.target.value) })} /></label>
+          </div>
         </>}
         <div className="section-rule" /><p className="eyebrow">KANTENBEARBEITUNG</p>
         <label className="field-label">Bearbeitung<select value={params.edgeTreatment} disabled={!canEditEdges} onChange={(e) => update('edgeTreatment', e.target.value as EdgeTreatment)}><option value="none">Keine</option><option value="fillet">Abrundung</option><option value="chamfer">Fase</option></select></label>
         {params.edgeTreatment !== 'none' && <label className="field-label">Radius / Fasenmaß (mm)<input type="number" min="0.1" step="0.1" value={params.edgeAmount} onChange={(e) => update('edgeAmount', Number(e.target.value))} /></label>}
-        {!canEditEdges && <p className="small-note">Eine Kugel oder Skizzen-Extrusion hat hier keine auswählbaren Kanten zum Abrunden oder Anfasen.</p>}
+        {!canEditEdges && <p className="small-note">Eine Kugel besitzt keine scharfen Außenkanten zum Abrunden oder Anfasen.</p>}
         <div className="section-rule" /><p className="eyebrow">HOHLKÖRPER · WANDSTÄRKE</p>
         <label className="check-row"><input type="checkbox" checked={params.hollow !== null} disabled={params.kind === 'extrusion'} onChange={(e) => update('hollow', e.target.checked ? { wallThickness: 2, bottomThickness: 3, openTop: true } : null)} /> Hohlkörper aktivieren</label>
         {params.hollow && <>
@@ -363,7 +399,7 @@ ${aiDescription}`;
         <div className="viewport" ref={viewportRef}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
         <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL, STEP oder 3MF exportierst.' : message)}</p></div>
       </section>
-      <aside className="panel info-panel"><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel und 2D-Skizzen</li><li>Geschlossene 2D-Profile mit echter 3D-Extrusion</li><li>Abrundung und Fase an geeigneten Kanten</li><li>Bis zu 32 frei positionierte Durchgangsbohrungen</li><li>ISO-Metrik-Außen- und Innengewinde M3 bis M12 als echte Helix</li><li>Durchgangs- und Sacklochbohrungen mit einstellbarer Tiefe</li><li>Hohlkörper mit einstellbarer Wand-, Boden- und Deckelstärke</li><li>Automatische Prüfung von Randabständen und Überschneidungen</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL-, STEP- und 3MF-Export für den 3D-Druck</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Bohrungen werden als echte boolesche Volumenoperationen erzeugt.</div><div className="note warning">Sacklochgewinde, Baugruppen und weiterführende KI-Konstruktion folgen in weiteren Ausbaustufen.</div></aside>
+      <aside className="panel info-panel"><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel und 2D-Skizzen</li><li>Geschlossene 2D-Profile mit echter 3D-Extrusion</li><li>Zweiter Körper mit boolescher Vereinigung, Differenz und Schnittmenge</li><li>Abrundung und Fase an geeigneten Kanten von Quadern, Zylindern und extrudierten Profilen</li><li>Bis zu 32 frei positionierte Durchgangsbohrungen</li><li>ISO-Metrik-Außen- und Innengewinde M3 bis M12 als echte Helix</li><li>Durchgangs- und Sacklochbohrungen mit einstellbarer Tiefe</li><li>Hohlkörper mit einstellbarer Wand-, Boden- und Deckelstärke</li><li>Automatische Prüfung von Randabständen und Überschneidungen</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL-, STEP- und 3MF-Export für den 3D-Druck</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Bohrungen werden als echte boolesche Volumenoperationen erzeugt.</div><div className="note warning">Sacklochgewinde, Baugruppen und weiterführende KI-Konstruktion folgen in weiteren Ausbaustufen.</div></aside>
     </div>
   </main>;
 }
