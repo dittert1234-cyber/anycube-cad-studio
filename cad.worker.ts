@@ -2,11 +2,12 @@
 // @ts-ignore Replicad runtime file is resolved by Vite from node_modules.
 import opencascade from 'replicad-opencascadejs';
 import wasmUrl from 'replicad-opencascadejs/wasm?url';
-import { setOC, makeBaseBox, makeCylinder, makeSphere, draw } from 'replicad';
+import { setOC, makeBaseBox, makeCylinder, makeSphere, draw, compoundShapes } from 'replicad';
 // @ts-ignore replicad-threads ships its runtime bundle without TypeScript declarations.
 import { makeThread, metricThreadConfig } from 'replicad-threads';
 import { strToU8, zipSync } from 'fflate';
 import type { CadWorkerRequest, CadWorkerResponse, PrimitiveParameters } from './kernelTypes';
+import { validateFigureCadDocument } from './figureTypes';
 
 const scope = self as DedicatedWorkerGlobalScope;
 let initialized = false;
@@ -211,6 +212,27 @@ function validate(p: PrimitiveParameters) {
   }
 }
 
+function buildFigure(input: unknown) {
+  const validation = validateFigureCadDocument(input);
+  if (!validation.valid) throw new Error('Figuren-CAD-JSON ungültig: ' + validation.errors.join(' '));
+  const document = validation.document;
+  const shapes = document.parts.map((part) => {
+    const d = part.dimensions;
+    let shape = part.kind === 'box'
+      ? makeBaseBox(d.width!, d.depth!, d.height!).translate([-d.width! / 2, -d.depth! / 2, -d.height! / 2])
+      : part.kind === 'cylinder'
+        ? makeCylinder(d.diameter! / 2, d.height!).translateZ(-d.height! / 2)
+        : makeSphere(d.diameter! / 2);
+    // Rotate around the part's local origin, then move it into figure coordinates.
+    if (part.rotation.x) shape = shape.rotate(part.rotation.x, [0, 0, 0], [1, 0, 0]);
+    if (part.rotation.y) shape = shape.rotate(part.rotation.y, [0, 0, 0], [0, 1, 0]);
+    if (part.rotation.z) shape = shape.rotate(part.rotation.z, [0, 0, 0], [0, 0, 1]);
+    return shape.translate([part.position.x, part.position.y, part.position.z]);
+  });
+  // Keep the parts as a compound: separate printable bodies remain separate solids.
+  return { shape: compoundShapes(shapes), document };
+}
+
 function create3MF(stl: ArrayBuffer): ArrayBuffer {
   if (stl.byteLength < 84) throw new Error('STL-Daten sind unvollständig; 3MF kann nicht erzeugt werden.');
   const view = new DataView(stl);
@@ -371,21 +393,30 @@ scope.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
       scope.postMessage(response);
       return;
     }
-    const p = request.parameters;
-    const shape = buildShape(p);
+    let shape;
+    let resultMessage: string;
+    if (request.type === 'create-figure') {
+      const result = buildFigure(request.document);
+      shape = result.shape;
+      resultMessage = `Figur "${result.document.name}" mit ${result.document.parts.length} Einzelteilen als OpenCascade-Baugruppe berechnet. STL, STEP und 3MF wurden erzeugt.`;
+    } else {
+      const p = request.parameters;
+      shape = buildShape(p);
+      const label = p.kind === 'box' ? 'Quader' : p.kind === 'cylinder' ? 'Zylinder' : p.kind === 'sphere' ? 'Kugel' : 'Skizzen-Extrusion';
+      const blindCount = p.holes.filter((hole) => hole.depth !== undefined).length;
+      const holeText = p.holes.length === 1 ? '1 Bohrung' : `${p.holes.length} Bohrungen`;
+      const blindText = blindCount ? `, davon ${blindCount} Sackloch${blindCount === 1 ? '' : 'bohrungen'}` : '';
+      const threadText = p.thread ? `; metrisches ${p.thread.mode === 'external' ? 'Außen' : 'Innen'}gewinde ${p.thread.size} als Helix erzeugt` : '';
+      const booleanText = p.booleanOperation ? `; boolesche ${p.booleanOperation.operation === 'union' ? 'Vereinigung' : p.booleanOperation.operation === 'subtract' ? 'Differenz' : 'Schnittmenge'} mit zweitem ${p.booleanOperation.kind === 'box' ? 'Quader' : p.booleanOperation.kind === 'cylinder' ? 'Zylinder' : 'Kugel'} berechnet` : '';
+      const hollowText = p.hollow ? `; Hohlkörper mit ${p.hollow.wallThickness} mm Wandstärke${p.kind === 'sphere' ? '' : ` und ${p.hollow.bottomThickness} mm Bodenstärke (${p.hollow.openTop ? 'oben offen' : 'geschlossen'})`}` : '';
+      resultMessage = `${label} als OpenCascade-Volumenkörper berechnet; ${holeText} berücksichtigt${blindText}${threadText}${hollowText}${booleanText}. STL, STEP und 3MF wurden erzeugt.`;
+    }
     const stl = await shape.blobSTL({ binary: true, tolerance: 0.08, angularTolerance: 0.08 }).arrayBuffer();
     const step = await shape.blobSTEP().arrayBuffer();
     const threeMf = create3MF(stl);
-    const label = p.kind === 'box' ? 'Quader' : p.kind === 'cylinder' ? 'Zylinder' : p.kind === 'sphere' ? 'Kugel' : 'Skizzen-Extrusion';
-    const blindCount = p.holes.filter((hole) => hole.depth !== undefined).length;
-    const holeText = p.holes.length === 1 ? '1 Bohrung' : `${p.holes.length} Bohrungen`;
-    const blindText = blindCount ? `, davon ${blindCount} Sackloch${blindCount === 1 ? '' : 'bohrungen'}` : '';
-    const threadText = p.thread ? `; metrisches ${p.thread.mode === 'external' ? 'Außen' : 'Innen'}gewinde ${p.thread.size} als Helix erzeugt` : '';
-    const booleanText = p.booleanOperation ? `; boolesche ${p.booleanOperation.operation === 'union' ? 'Vereinigung' : p.booleanOperation.operation === 'subtract' ? 'Differenz' : 'Schnittmenge'} mit zweitem ${p.booleanOperation.kind === 'box' ? 'Quader' : p.booleanOperation.kind === 'cylinder' ? 'Zylinder' : 'Kugel'} berechnet` : '';
-    const hollowText = p.hollow ? `; Hohlkörper mit ${p.hollow.wallThickness} mm Wandstärke${p.kind === 'sphere' ? '' : ` und ${p.hollow.bottomThickness} mm Bodenstärke (${p.hollow.openTop ? 'oben offen' : 'geschlossen'})`}` : '';
     const response: CadWorkerResponse = {
       id: request.id, type: 'primitive-result', status: 'ready',
-      message: `${label} als OpenCascade-Volumenkörper berechnet; ${holeText} berücksichtigt${blindText}${threadText}${hollowText}${booleanText}. STL, STEP und 3MF wurden erzeugt.`,
+      message: resultMessage,
       stl, step, threeMf,
     };
     scope.postMessage(response, [stl, step, threeMf]);
