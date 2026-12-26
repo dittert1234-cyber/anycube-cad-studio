@@ -21,9 +21,12 @@ export type PrimitiveParameters = {
   booleanOperation: BooleanDefinition | null;
 };
 export type CadKernelStatus = 'not-initialized' | 'initializing' | 'ready' | 'error';
+import type { FigureCadDocument } from './figureTypes';
+
 export type CadWorkerCommand =
   | { type: 'initialize' }
-  | { type: 'create-primitive'; parameters: PrimitiveParameters };
+  | { type: 'create-primitive'; parameters: PrimitiveParameters }
+  | { type: 'create-figure'; document: FigureCadDocument };
 export type CadWorkerRequest = ({ id: number } & CadWorkerCommand);
 export type CadWorkerResponse =
   | { id: number; type: 'status'; status: CadKernelStatus; message: string }

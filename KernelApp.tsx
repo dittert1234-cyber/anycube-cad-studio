@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { KernelClient } from './kernelClient';
 import type { BooleanDefinition, CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters, ThreadSize } from './kernelTypes';
+import { validateFigureCadDocument, type FigureCadDocument } from './figureTypes';
 
 const names: Record<PrimitiveKind, string> = { box: 'Quader', cylinder: 'Zylinder', sphere: 'Kugel', extrusion: 'Skizze' };
 const initial: PrimitiveParameters = {
@@ -33,7 +34,11 @@ export default function App() {
   const [step, setStep] = useState<ArrayBuffer | null>(null);
   const [threeMf, setThreeMf] = useState<ArrayBuffer | null>(null);
   const [builtParams, setBuiltParams] = useState<PrimitiveParameters | null>(null);
-  const modelOutOfDate = builtParams !== null && JSON.stringify(builtParams) !== JSON.stringify(params);
+  const [figureJson, setFigureJson] = useState('');
+  const [builtFigureJson, setBuiltFigureJson] = useState<string | null>(null);
+  const modelOutOfDate = builtFigureJson !== null
+    ? builtFigureJson !== figureJson
+    : builtParams !== null && JSON.stringify(builtParams) !== JSON.stringify(params);
 
   useEffect(() => {
     const c = new KernelClient((next, text) => { setStatus(next); setMessage(text); });
@@ -197,6 +202,7 @@ export default function App() {
         setStep(result.step);
         setThreeMf(result.threeMf);
         setBuiltParams(snapshot);
+        setBuiltFigureJson(null);
         setMessage(result.message);
       } else {
         setMessage(result.message);
@@ -249,19 +255,58 @@ ${aiDescription}`;
 
   const importAiJson = () => {
     try {
-      const parsed = JSON.parse(aiJson) as PrimitiveParameters;
+      // Accept common chat formatting without weakening the structural validation.
+      const normalizedJson = aiJson
+        .replace(/[“”„]/g, '"')
+        .replace(/[‘’]/g, "'")
+        .trim()
+        .replace(/^\x60{3}(?:json)?\s*/i, '')
+        .replace(/\s*\x60{3}$/, '');
+      const raw: unknown = JSON.parse(normalizedJson);
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new Error('Bitte ein einzelnes JSON-Objekt einfügen.');
+      }
+      const parsed = raw as PrimitiveParameters;
       parsed.hollow = parsed.hollow ?? null;
       parsed.sketchPoints = parsed.sketchPoints ?? [];
       parsed.booleanOperation = parsed.booleanOperation ?? null;
-      if (!parsed || !['box', 'cylinder', 'sphere', 'extrusion'].includes(parsed.kind) ||
+      const positive = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0;
+      const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
+      const validBaseDimensions =
+        (parsed.kind === 'box' && positive(parsed.width) && positive(parsed.depth) && positive(parsed.height)) ||
+        (parsed.kind === 'cylinder' && positive(parsed.diameter) && positive(parsed.height)) ||
+        (parsed.kind === 'sphere' && positive(parsed.diameter)) ||
+        (parsed.kind === 'extrusion' && positive(parsed.height));
+      const validEdges = parsed.edgeTreatment === 'none' ||
+        (['fillet', 'chamfer'].includes(parsed.edgeTreatment) && positive(parsed.edgeAmount));
+      const validHoles = Array.isArray(parsed.holes) && parsed.holes.length <= 32 &&
+        parsed.holes.every((hole) => hole && typeof hole.id === 'string' && finite(hole.x) &&
+          finite(hole.y) && positive(hole.diameter) && (hole.depth === undefined || positive(hole.depth)));
+      const validThread = parsed.thread === null ||
+        (parsed.thread && ['external', 'internal'].includes(parsed.thread.mode) &&
+          ['M3','M4','M5','M6','M8','M10','M12'].includes(parsed.thread.size) &&
+          (parsed.thread.mode === 'external' || (finite(parsed.thread.x) && finite(parsed.thread.y) && positive(parsed.thread.depth))));
+      const validHollow = parsed.hollow === null ||
+        (parsed.hollow && positive(parsed.hollow.wallThickness) && positive(parsed.hollow.bottomThickness) &&
+          typeof parsed.hollow.openTop === 'boolean' && parsed.kind !== 'extrusion');
+      const validSketch = Array.isArray(parsed.sketchPoints) &&
+        parsed.sketchPoints.every((point) => Array.isArray(point) && point.length === 2 && point.every(finite)) &&
+        (parsed.kind !== 'extrusion' || parsed.sketchPoints.length >= 3);
+      const booleanBody = parsed.booleanOperation;
+      const validBooleanDimensions = booleanBody && (
+        (booleanBody.kind === 'box' && positive(booleanBody.width) && positive(booleanBody.depth) && positive(booleanBody.height)) ||
+        (booleanBody.kind === 'cylinder' && positive(booleanBody.diameter) && positive(booleanBody.height)) ||
+        (booleanBody.kind === 'sphere' && positive(booleanBody.diameter))
+      );
+      const validBoolean = booleanBody === null ||
+        (booleanBody && ['union','subtract','intersect'].includes(booleanBody.operation) &&
+          ['box','cylinder','sphere'].includes(booleanBody.kind) && validBooleanDimensions &&
+          [booleanBody.x, booleanBody.y, booleanBody.z].every(finite));
+      if (!['box', 'cylinder', 'sphere', 'extrusion'].includes(parsed.kind) ||
           !['none', 'fillet', 'chamfer'].includes(parsed.edgeTreatment) ||
-          ![parsed.width, parsed.depth, parsed.height, parsed.diameter, parsed.edgeAmount].every((v) => Number.isFinite(v) && v > 0) ||
-          !Array.isArray(parsed.holes) || parsed.holes.length > 32 ||
-          !(parsed.thread === null || (parsed.thread && ['external', 'internal'].includes(parsed.thread.mode) && ['M3','M4','M5','M6','M8','M10','M12'].includes(parsed.thread.size))) ||
-          !(parsed.hollow === null || (parsed.hollow && Number.isFinite(parsed.hollow.wallThickness) && parsed.hollow.wallThickness > 0 && Number.isFinite(parsed.hollow.bottomThickness) && parsed.hollow.bottomThickness > 0 && typeof parsed.hollow.openTop === 'boolean')) ||
-          !Array.isArray(parsed.sketchPoints) || parsed.sketchPoints.some((point) => !Array.isArray(point) || point.length !== 2 || !point.every((v) => Number.isFinite(v))) || (parsed.kind === 'extrusion' && parsed.sketchPoints.length < 3) ||
-          !(parsed.booleanOperation === null || (parsed.booleanOperation && ['union','subtract','intersect'].includes(parsed.booleanOperation.operation) && ['box','cylinder','sphere'].includes(parsed.booleanOperation.kind) && [parsed.booleanOperation.width,parsed.booleanOperation.depth,parsed.booleanOperation.height,parsed.booleanOperation.diameter,parsed.booleanOperation.x,parsed.booleanOperation.y,parsed.booleanOperation.z].every(Number.isFinite)))) {
-        throw new Error('Das JSON entspricht nicht dem Anycube-CAD-Schema.');
+          !validBaseDimensions || !validEdges || !validHoles || !validThread ||
+          !validHollow || !validSketch || !validBoolean) {
+        throw new Error('Das JSON entspricht nicht dem Anycube-CAD-Schema. Prüfe die Maße und Pflichtfelder für den gewählten Körper.');
       }
       setParams(parsed);
       setStl(null);
@@ -273,6 +318,62 @@ ${aiDescription}`;
       setMessage('KI-CAD-Auftrag übernommen. Bitte Modell berechnen.');
     } catch (error) {
       setAiNotice(error instanceof Error ? error.message : 'Ungültiges JSON.');
+    }
+  };
+
+  const buildFigurePrompt = () => {
+    const prompt = `Du bist der Anycube Figuren-CAD-Konstrukteur. Erzeuge aus meiner Beschreibung eine maßhaltige, mehrteilige 3D-Figur. Gib ausschließlich ein JSON-Objekt nach diesem Schema zurück:
+{
+  "schema": "anycube.figure",
+  "version": 1,
+  "name": "Figurenname",
+  "units": "mm",
+  "targetHeight": 120,
+  "parts": [
+    {
+      "id": "body",
+      "name": "Körper",
+      "kind": "cylinder",
+      "dimensions": { "diameter": 28, "height": 55 },
+      "position": { "x": 0, "y": 0, "z": 0 },
+      "rotation": { "x": 0, "y": 0, "z": 0 },
+      "parentId": null,
+      "assembly": "union"
+    }
+  ]
+}
+Regeln: Maße und Positionen in mm. Erlaubte Grundformen sind box, cylinder und sphere. Quader brauchen width/depth/height, Zylinder diameter/height, Kugeln diameter. Jede Komponente erhält eindeutige id, name, position, rotation, parentId (ID oder null) und assembly (union oder separate). Drehungen in Grad. Alle Positionen sind relativ zum Figurenursprung; Elternteile dienen nur der logischen Zuordnung. Maximal 100 Teile. Die Figur soll druckbar konstruiert sein: Teile ausreichend dick, keine unrealistischen dünnen Verbindungen. Verwende einfache Volumenkörper, keine Meshes. Erfinde keine kritischen Maße; frage bei fehlenden Angaben nach. Beschreibung:
+${aiDescription}`;
+    void navigator.clipboard.writeText(prompt).then(() => setAiNotice('Figuren-CAD-Prompt kopiert. In ChatGPT einfügen und bei Bedarf ein Referenzbild mitsenden.')).catch(() => setAiNotice('Kopieren nicht möglich. Prompt bitte manuell kopieren.'));
+  };
+
+  const createFigure = async () => {
+    if (!client.current || status !== 'ready' || busy) return;
+    try {
+      const normalized = figureJson.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, '');
+      const parsed: unknown = JSON.parse(normalized);
+      const validation = validateFigureCadDocument(parsed);
+      if (!validation.valid) throw new Error(validation.errors.join(' '));
+      setBusy(true);
+      setOperationError(null);
+      setMessage('OpenCascade setzt die Einzelteile zur Figur zusammen …');
+      const snapshot: FigureCadDocument = structuredClone(validation.document);
+      const result = await client.current.createFigure(snapshot);
+      if (result.type !== 'primitive-result') throw new Error(result.message);
+      setStl(result.stl);
+      setStep(result.step);
+      setThreeMf(result.threeMf);
+      setBuiltParams(null);
+      setBuiltFigureJson(figureJson);
+      setMessage(result.message);
+      setAiNotice('Figur erfolgreich berechnet. STL, STEP und 3MF sind verfügbar.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setOperationError(message);
+      setMessage(message);
+      setAiNotice(message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -390,6 +491,11 @@ ${aiDescription}`;
         <label className="field-label">ChatGPT-CAD-JSON<textarea className="ai-textarea ai-json" rows={7} value={aiJson} onChange={(e) => setAiJson(e.target.value)} placeholder="Hier das JSON aus ChatGPT einfügen …" /></label>
         <button className="tool ai-action" disabled={!aiJson.trim()} onClick={importAiJson}>CAD-Auftrag übernehmen</button>
         {aiNotice && <p className="small-note" role="status">{aiNotice}</p>}
+        <div className="section-rule" /><p className="eyebrow">FIGUREN-CAD · MEHRTEILIGE MODELLE</p>
+        <p className="small-note">Erzeuge Figuren aus einzelnen Grundkörpern. Kopf, Körper, Arme, Beine und Zubehör können unabhängig positioniert und gedreht werden. Für organische Freiformen ist diese erste Ausbaustufe noch nicht gedacht.</p>
+        <button className="tool ai-action" disabled={!aiDescription.trim()} onClick={buildFigurePrompt}>Figuren-CAD-Prompt kopieren</button>
+        <label className="field-label">Figuren-CAD-JSON<textarea className="ai-textarea ai-json" rows={10} value={figureJson} onChange={(e) => setFigureJson(e.target.value)} placeholder='{"schema":"anycube.figure","version":1,"name":"Figur","units":"mm","targetHeight":120,"parts":[...]}' /></label>
+        <button className="primary" disabled={!figureJson.trim() || status !== 'ready' || busy} onClick={createFigure}>{busy ? 'Figur wird berechnet …' : 'Figur als 3D-Modell erstellen'}</button>
         <div className="section-rule" />
         <button className="primary" disabled={!canCreate} onClick={create}>{busy ? 'Berechne …' : '3D-Modell berechnen'}</button>
         <div className="export-row"><button className="tool" disabled={!stl || busy || modelOutOfDate} onClick={() => download(stl, 'stl')}>STL</button><button className="tool" disabled={!step || busy || modelOutOfDate} onClick={() => download(step, 'step')}>STEP</button><button className="tool" disabled={!threeMf || busy || modelOutOfDate} onClick={() => download(threeMf, '3mf')}>3MF</button></div>
