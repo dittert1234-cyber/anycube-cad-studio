@@ -200,6 +200,7 @@ export default function App() {
         setStep(result.step);
         setThreeMf(result.threeMf);
         setBuiltParams(snapshot);
+        setBuiltFigureJson(null);
         setMessage(result.message);
       } else {
         setMessage(result.message);
