@@ -63,6 +63,7 @@ test('OpenCascade loads, builds solids, creates positioned holes and exports CAD
   await page.getByRole('button', { name: 'Quader', exact: true }).click();
   await page.getByLabel('Gewindeart').selectOption('internal');
   await page.getByLabel('Gewindegröße').selectOption('M6');
+  await page.getByLabel('Gewindetiefe (mm)').fill('4');
   await page.getByRole('button', { name: '+ Innengewinde anwenden' }).click();
   await buildButton.click();
   await expect(statusMessage).toContainText('metrisches Innengewinde M6 als Helix erzeugt', { timeout: 120000 });
