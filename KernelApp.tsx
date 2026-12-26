@@ -349,7 +349,7 @@ ${aiDescription}`;
   const createFigure = async () => {
     if (!client.current || status !== 'ready' || busy) return;
     try {
-      const normalized = figureJson.trim().replace(/^\\x60{3}(?:json)?\\s*/i, '').replace(/\\s*\\x60{3}$/, '');
+      const normalized = figureJson.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, '');
       const parsed: unknown = JSON.parse(normalized);
       const validation = validateFigureCadDocument(parsed);
       if (!validation.valid) throw new Error(validation.errors.join(' '));
