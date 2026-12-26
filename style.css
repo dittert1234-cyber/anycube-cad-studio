@@ -70,5 +70,7 @@ textarea { min-height:92px; resize:vertical; font-size:12px; }
   .tool { width:auto; }
   .properties { display:block; }
   .property-card { margin-bottom:10px; }
+  .canvas-area { min-height: 65vh; }
+  .viewport { min-height: 55vh; }
   .canvas-footer span:last-child { display:none; }
 }
