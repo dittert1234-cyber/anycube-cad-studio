@@ -1,7 +1,4 @@
-/**
- * Versioned, provider-independent scene format for multi-part AI figure designs.
- * This is a data contract only; the current OpenCascade worker does not build it yet.
- */
+/** Versioned, provider-independent scene format for multi-part AI figure designs. */
 export type FigurePrimitiveKind = 'box' | 'cylinder' | 'sphere';
 
 export type FigurePart = {
@@ -44,6 +41,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
 
+const hasOnlyKeys = (value: Record<string, unknown>, allowed: string[]) =>
+  Object.keys(value).every((key) => allowed.includes(key));
+
 const positiveDimension = (value: unknown): value is number =>
   isFiniteNumber(value) && value > 0 && value <= 2000;
 
@@ -56,6 +56,7 @@ export function validateFigureCadDocument(input: unknown): FigureValidationResul
   const errors: string[] = [];
   if (!isRecord(input)) return { valid: false, errors: ['Die Eingabe muss ein JSON-Objekt sein.'] };
 
+  if (!hasOnlyKeys(input, ['schema', 'version', 'name', 'units', 'targetHeight', 'parts'])) errors.push('Das Figuren-JSON enthält unbekannte Eigenschaften.');
   if (input.schema !== 'anycube.figure') errors.push('schema muss "anycube.figure" sein.');
   if (input.version !== 1) errors.push('Nur Figure-CAD-Version 1 wird unterstützt.');
   if (input.units !== 'mm') errors.push('Alle Maße müssen in mm angegeben sein.');
@@ -76,6 +77,7 @@ export function validateFigureCadDocument(input: unknown): FigureValidationResul
       errors.push(prefix + 'Ungültiger Eintrag.');
       continue;
     }
+    if (!hasOnlyKeys(rawPart, ['id', 'name', 'kind', 'dimensions', 'position', 'rotation', 'parentId', 'assembly'])) errors.push(prefix + 'Unbekannte Eigenschaften sind nicht erlaubt.');
     const { id, name, kind, dimensions, position, rotation, parentId, assembly } = rawPart;
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(id)) {
       errors.push(prefix + 'id darf nur Buchstaben, Zahlen, _ und - enthalten (max. 40 Zeichen).');
@@ -87,6 +89,8 @@ export function validateFigureCadDocument(input: unknown): FigureValidationResul
     if (kind !== 'box' && kind !== 'cylinder' && kind !== 'sphere') errors.push(prefix + 'kind muss box, cylinder oder sphere sein.');
     if (!isRecord(dimensions)) {
       errors.push(prefix + 'dimensions fehlt.');
+    } else if (!hasOnlyKeys(dimensions, ['width', 'depth', 'height', 'diameter'])) {
+      errors.push(prefix + 'dimensions enthält unbekannte Eigenschaften.');
     } else if (kind === 'box') {
       if (!positiveDimension(dimensions.width) || !positiveDimension(dimensions.depth) || !positiveDimension(dimensions.height)) {
         errors.push(prefix + 'Quader benötigen width, depth und height zwischen 0 und 2000 mm.');
@@ -103,6 +107,8 @@ export function validateFigureCadDocument(input: unknown): FigureValidationResul
         errors.push(prefix + label + ' muss gültige x/y/z-Werte enthalten.');
       } else if (label === 'position' && !['x', 'y', 'z'].every((axis) => Math.abs(vector[axis] as number) <= 5000)) {
         errors.push(prefix + 'Positionen dürfen maximal 5000 mm vom Ursprung entfernt sein.');
+      } else if (label === 'rotation' && !['x', 'y', 'z'].every((axis) => Math.abs(vector[axis] as number) <= 36000)) {
+        errors.push(prefix + 'Drehwinkel dürfen maximal ±36000 Grad betragen.');
       }
     }
     if (parentId !== null && typeof parentId !== 'string') errors.push(prefix + 'parentId muss eine Teil-ID oder null sein.');
