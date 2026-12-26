@@ -110,6 +110,17 @@ test('Hollow box wall thickness produces a valid printable model and 3MF', async
   await page.getByRole('button', { name: '3D-Modell berechnen' }).click();
   await expect(page.locator('.message p')).toContainText('Hohlkörper mit 2 mm Wandstärke und 3 mm Bodenstärke (oben offen)', { timeout: 120000 });
   await expect(page.getByRole('button', { name: '3MF', exact: true })).toBeEnabled();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: '3MF', exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\\.3mf$/i);
+  const stream = await download.createReadStream();
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const archive = unzipSync(Buffer.concat(chunks));
+  const modelXml = strFromU8(archive['3D/3dmodel.model']);
+  expect(modelXml).toContain('<vertices>');
+  expect(modelXml).toContain('<triangles>');
 });
 
 test('ChatGPT CAD JSON can be imported as a real parametric cylinder', async ({ page }) => {
