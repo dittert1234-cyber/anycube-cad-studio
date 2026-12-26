@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test('OpenCascade loads, builds solids, creates positioned holes and exports CAD files', async ({ page }) => {
+  test.setTimeout(180000);
   await page.goto('/kernel.html');
   await expect(page.locator('.status')).toContainText('OpenCascade bereit', { timeout: 120000 });
 
