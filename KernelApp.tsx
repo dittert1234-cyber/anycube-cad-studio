@@ -25,6 +25,8 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [stl, setStl] = useState<ArrayBuffer | null>(null);
   const [step, setStep] = useState<ArrayBuffer | null>(null);
+  const [builtParams, setBuiltParams] = useState<PrimitiveParameters | null>(null);
+  const modelOutOfDate = builtParams !== null && JSON.stringify(builtParams) !== JSON.stringify(params);
 
   useEffect(() => {
     const c = new KernelClient((next, text) => { setStatus(next); setMessage(text); });
@@ -83,7 +85,10 @@ export default function App() {
       observer.disconnect();
       controls.dispose();
       renderer.dispose();
-      if (meshRef.current) meshRef.current.geometry.dispose();
+      if (meshRef.current) {
+        meshRef.current.geometry.dispose();
+        (meshRef.current.material as THREE.Material).dispose();
+      }
       host.removeChild(renderer.domElement);
       sceneRef.current = null;
       cameraRef.current = null;
@@ -102,6 +107,7 @@ export default function App() {
     if (meshRef.current) {
       sceneRef.current.remove(meshRef.current);
       meshRef.current.geometry.dispose();
+      (meshRef.current.material as THREE.Material).dispose();
     }
     const material = new THREE.MeshStandardMaterial({ color: '#91cbd4', metalness: 0.18, roughness: 0.42 });
     const mesh = new THREE.Mesh(geometry, material);
@@ -132,6 +138,7 @@ export default function App() {
       if (result.type === 'primitive-result') {
         setStl(result.stl);
         setStep(result.step);
+        setBuiltParams({ ...params });
         setMessage(result.message);
       } else {
         setMessage(result.message);
@@ -181,12 +188,12 @@ export default function App() {
         <label className="check-row"><input type="checkbox" checked={params.holeEnabled} onChange={(e) => update('holeEnabled', e.target.checked)} /> Zentrale Durchgangsbohrung</label>
         {params.holeEnabled && <label className="field-label">Bohrungsdurchmesser (mm)<input type="number" min="0.5" step="0.5" value={params.holeDiameter} onChange={(e) => update('holeDiameter', Number(e.target.value))} /></label>}
         <button className="primary" disabled={!canCreate} onClick={create}>{busy ? 'Berechne …' : '3D-Modell berechnen'}</button>
-        <div className="export-row"><button className="tool" disabled={!stl || busy} onClick={() => download(stl, 'stl')}>STL</button><button className="tool" disabled={!step || busy} onClick={() => download(step, 'step')}>STEP</button></div>
+        <div className="export-row"><button className="tool" disabled={!stl || busy || modelOutOfDate} onClick={() => download(stl, 'stl')}>STL</button><button className="tool" disabled={!step || busy || modelOutOfDate} onClick={() => download(step, 'step')}>STEP</button></div>
       </aside>
       <section className="viewport-panel">
-        <div className="viewport-head"><div><b>{names[params.kind]}</b><span> · OpenCascade B-Rep</span></div><span className="unit-tag">Einheit: mm</span></div>
+        <div className="viewport-head"><div><b>{names[params.kind]}</b><span> · OpenCascade B-Rep</span></div><span className="unit-tag">{modelOutOfDate ? 'Änderungen noch nicht berechnet' : 'Einheit: mm'}</span></div>
         <div className="viewport" ref={viewportRef}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
-        <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{message}</p></div>
+        <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL oder STEP exportierst.' : message}</p></div>
       </section>
       <aside className="panel info-panel"><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel</li><li>Abrundung und Fase an geeigneten Kanten</li><li>Zentrale Durchgangsbohrung als echte Boolesche Operation</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL- und STEP-Export</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Die bisherige Hauptoberfläche bleibt unverändert und ist über „Zur bisherigen Oberfläche“ erreichbar.</div><div className="note warning">Gewinde, freie Bohrungspositionen, Wandstärken und 3MF-Export folgen nach dem erfolgreichen Integrationstest.</div></aside>
     </div>
