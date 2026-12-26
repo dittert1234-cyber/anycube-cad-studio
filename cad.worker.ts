@@ -216,7 +216,9 @@ function buildFigure(input: unknown) {
   const validation = validateFigureCadDocument(input);
   if (!validation.valid) throw new Error('Figuren-CAD-JSON ungültig: ' + validation.errors.join(' '));
   const document = validation.document;
-  const shapes = document.parts.map((part) => {
+  const unionShapes: any[] = [];
+  const separateShapes: any[] = [];
+  for (const part of document.parts) {
     const d = part.dimensions;
     let shape = part.kind === 'box'
       ? makeBaseBox(d.width!, d.depth!, d.height!).translate([-d.width! / 2, -d.depth! / 2, -d.height! / 2])
@@ -227,10 +229,15 @@ function buildFigure(input: unknown) {
     if (part.rotation.x) shape = shape.rotate(part.rotation.x, [0, 0, 0], [1, 0, 0]);
     if (part.rotation.y) shape = shape.rotate(part.rotation.y, [0, 0, 0], [0, 1, 0]);
     if (part.rotation.z) shape = shape.rotate(part.rotation.z, [0, 0, 0], [0, 0, 1]);
-    return shape.translate([part.position.x, part.position.y, part.position.z]);
-  });
-  // Keep the parts as a compound: separate printable bodies remain separate solids.
-  return { shape: compoundShapes(shapes), document };
+    shape = shape.translate([part.position.x, part.position.y, part.position.z]);
+    (part.assembly === 'union' ? unionShapes : separateShapes).push(shape);
+  }
+  // Parts marked "union" are fused into one printable body; "separate" parts
+  // remain independent solids inside the exported compound.
+  let unionBody: any = null;
+  for (const partShape of unionShapes) unionBody = unionBody ? unionBody.fuse(partShape) : partShape;
+  const exportShapes = [...(unionBody ? [unionBody] : []), ...separateShapes];
+  return { shape: exportShapes.length === 1 ? exportShapes[0] : compoundShapes(exportShapes), document };
 }
 
 function create3MF(stl: ArrayBuffer): ArrayBuffer {
