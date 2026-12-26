@@ -121,6 +121,9 @@ test('Hollow box wall thickness produces a valid printable model and 3MF', async
   const modelXml = strFromU8(archive['3D/3dmodel.model']);
   expect(modelXml).toContain('<vertices>');
   expect(modelXml).toContain('<triangles>');
+  await page.getByLabel('Öffnung').selectOption('closed');
+  await page.getByRole('button', { name: '3D-Modell berechnen' }).click();
+  await expect(page.locator('.message p')).toContainText('Hohlkörper mit 2 mm Wandstärke und 3 mm Bodenstärke (geschlossen)', { timeout: 120000 });
 });
 
 test('ChatGPT CAD JSON can be imported as a real parametric cylinder', async ({ page }) => {
