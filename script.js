@@ -2,8 +2,8 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.m
 import { OrbitControls } from "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/controls/OrbitControls.js";
 import { Brush, Evaluator, SUBTRACTION } from "https://esm.sh/three-bvh-csg@0.0.17?external=three";
 
-// Anycube CAD Studio v0.6.0 – Bohrungen für Quader, Zylinder und Kugel
-console.info('Anycube CAD Studio v0.6.0');
+// Anycube CAD Studio v0.7.0 – Bohrungen für Quader, Zylinder und Kugel
+console.info('Anycube CAD Studio v0.7.0');
 const viewport = document.getElementById("viewport");
 const canvas = document.getElementById("cadCanvas");
 const engineStatus = document.getElementById("engineStatus");
@@ -237,6 +237,7 @@ document.getElementById("newProjectBtn").addEventListener("click", () => {
   dimensionInputs.depth.value = "100";
   dimensionInputs.height.value = "100";
   holes = [];
+  resetHoleEditor();
   createShape("box");
   document.querySelectorAll(".tool[data-shape]").forEach((item) => {
     item.classList.toggle("active", item.dataset.shape === "box");
@@ -254,7 +255,13 @@ holeTypeInput.addEventListener("change", () => {
   blindDepthWrap.hidden = holeTypeInput.value !== "blind";
 });
 
-document.getElementById("addHoleBtn").addEventListener("click", () => {
+const holeList = document.getElementById("holeList");
+const holeCount = document.getElementById("holeCount");
+const addHoleBtn = document.getElementById("addHoleBtn");
+const cancelHoleEditBtn = document.getElementById("cancelHoleEditBtn");
+let editingHoleIndex = null;
+
+function readHoleEditor() {
   const dims = readDimensions();
   const diameter = Number(document.getElementById("holeDiameter").value);
   const x = Number(document.getElementById("holeX").value);
@@ -265,24 +272,116 @@ document.getElementById("addHoleBtn").addEventListener("click", () => {
   const depth = Number(document.getElementById("holeDepth").value);
   if (!dims || !Number.isFinite(diameter) || diameter <= 0 ||
       ![x,y,z].every(Number.isFinite) || (type === "blind" && (!Number.isFinite(depth) || depth <= 0))) {
-    holeStatus.textContent = "Bitte gültige positive Maße und Positionen eingeben."; return;
+    throw new Error("Bitte gültige positive Maße und Positionen eingeben.");
   }
-  holes.push({diameter,x,y,z,direction,type,depth:type==="blind"?depth:Math.max(dims.width,dims.depth,dims.height)});
+  return {diameter,x,y,z,direction,type,depth:type==="blind"?depth:Math.max(dims.width,dims.depth,dims.height)};
+}
+
+function resetHoleEditor() {
+  editingHoleIndex = null;
+  addHoleBtn.textContent = "Bohrung erzeugen";
+  cancelHoleEditBtn.hidden = true;
+  renderHoleList();
+}
+
+function renderHoleList() {
+  holeCount.textContent = String(holes.length);
+  if (!holes.length) {
+    holeList.innerHTML = '<p class="muted tiny">Noch keine Bohrungen vorhanden.</p>';
+    return;
+  }
+  holeList.innerHTML = holes.map((hole, index) => {
+    const kind = hole.type === "through" ? "Durchgang" : `Sackloch · ${hole.depth} mm tief`;
+    return `<div class="hole-item ${editingHoleIndex === index ? "selected" : ""}">
+      <div class="hole-item-title"><span>Bohrung ${index + 1}</span><span>Ø ${hole.diameter} mm</span></div>
+      <div class="hole-item-detail">${hole.direction} · ${kind}<br>Position: X ${hole.x} / Y ${hole.y} / Z ${hole.z} mm</div>
+      <div class="hole-item-actions">
+        <button class="button" type="button" data-hole-edit="${index}">Bearbeiten</button>
+        <button class="button button-quiet" type="button" data-hole-delete="${index}">Löschen</button>
+      </div>
+    </div>`;
+  }).join("");
+  holeList.querySelectorAll("[data-hole-edit]").forEach(button =>
+    button.addEventListener("click", () => editHole(Number(button.dataset.holeEdit))));
+  holeList.querySelectorAll("[data-hole-delete]").forEach(button =>
+    button.addEventListener("click", () => deleteHole(Number(button.dataset.holeDelete))));
+}
+
+function editHole(index) {
+  const hole = holes[index];
+  if (!hole) return;
+  editingHoleIndex = index;
+  document.getElementById("holeDiameter").value = hole.diameter;
+  document.getElementById("holeX").value = hole.x;
+  document.getElementById("holeY").value = hole.y;
+  document.getElementById("holeZ").value = hole.z;
+  document.getElementById("holeDirection").value = hole.direction;
+  holeTypeInput.value = hole.type;
+  document.getElementById("holeDepth").value = hole.depth;
+  blindDepthWrap.hidden = hole.type !== "blind";
+  addHoleBtn.textContent = "Änderung speichern";
+  cancelHoleEditBtn.hidden = false;
+  holeStatus.textContent = `Bohrung ${index + 1} wird bearbeitet.`;
+  renderHoleList();
+}
+
+function deleteHole(index) {
+  if (!holes[index]) return;
+  const previous = holes.slice();
+  holes.splice(index, 1);
   try {
     createShape(currentShape);
-    holeStatus.textContent = "Bohrung " + direction + " am " + shapeNames[currentShape] + " erzeugt. Insgesamt: " + holes.length;
+    if (editingHoleIndex === index) resetHoleEditor();
+    else if (editingHoleIndex !== null && editingHoleIndex > index) editingHoleIndex--;
+    renderHoleList();
+    holeStatus.textContent = `Bohrung ${index + 1} wurde gelöscht.`;
+  } catch (error) {
+    holes = previous;
+    createShape(currentShape);
+    renderHoleList();
+    holeStatus.textContent = "Löschen fehlgeschlagen: " + (error?.message || String(error));
+  }
+}
+
+addHoleBtn.addEventListener("click", () => {
+  const previous = holes.slice();
+  try {
+    const hole = readHoleEditor();
+    if (editingHoleIndex === null) holes.push(hole);
+    else holes[editingHoleIndex] = hole;
+    createShape(currentShape);
+    const savedIndex = editingHoleIndex;
+    resetHoleEditor();
+    holeStatus.textContent = savedIndex === null
+      ? `Bohrung ${holes.length} wurde erzeugt.`
+      : `Bohrung ${savedIndex + 1} wurde aktualisiert.`;
   } catch(error) {
-    holes.pop(); console.error("Bohrungsberechnung fehlgeschlagen:",error); createShape(currentShape);
+    holes = previous;
+    try { createShape(currentShape); } catch (restoreError) { console.error(restoreError); }
+    renderHoleList();
     holeStatus.textContent = "Bohrung fehlgeschlagen: " + (error?.message || String(error));
   }
 });
 
-document.getElementById("clearHolesBtn").addEventListener("click", () => {
-  holes = [];
-  createShape(currentShape);
-  holeStatus.textContent = "Alle Bohrungen wurden entfernt.";
+cancelHoleEditBtn.addEventListener("click", () => {
+  resetHoleEditor();
+  holeStatus.textContent = "Bearbeitung abgebrochen.";
 });
 
+document.getElementById("clearHolesBtn").addEventListener("click", () => {
+  const previous = holes.slice();
+  holes = [];
+  try {
+    createShape(currentShape);
+    resetHoleEditor();
+    holeStatus.textContent = "Alle Bohrungen wurden entfernt.";
+  } catch(error) {
+    holes = previous;
+    createShape(currentShape);
+    renderHoleList();
+    holeStatus.textContent = "Entfernen fehlgeschlagen: " + (error?.message || String(error));
+  }
+});
 document.getElementById("promptBtn").addEventListener("click", () => {
   const prompt = document.getElementById("aiPrompt").value.trim();
   const status = document.getElementById("promptStatus");
@@ -302,5 +401,6 @@ function animate() {
 }
 
 createShape("box");
+renderHoleList();
 animate();
 engineStatus.textContent = "Three.js aktiv · WebGL";

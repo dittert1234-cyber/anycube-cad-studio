@@ -81,3 +81,13 @@ textarea { min-height:92px; resize:vertical; font-size:12px; }
 
 #holePanel input, #holePanel select { margin-bottom: 2px; }
 #holePanel [hidden] { display: none !important; }
+
+.hole-list-heading { display:flex; justify-content:space-between; align-items:center; margin:16px 0 8px; padding-top:12px; border-top:1px solid var(--line); font-size:11px; color:#cbd5df; }
+.hole-list-heading span { min-width:22px; padding:2px 7px; border-radius:12px; text-align:center; background:var(--accent-dark); color:#8ce5ef; }
+.hole-list { display:flex; flex-direction:column; gap:7px; }
+.hole-item { border:1px solid var(--line); border-radius:7px; padding:9px; background:#141a22; }
+.hole-item.selected { border-color:var(--accent); background:#17252c; }
+.hole-item-title { display:flex; justify-content:space-between; gap:8px; font-size:12px; font-weight:700; }
+.hole-item-detail { margin-top:4px; color:var(--muted); font-size:10px; line-height:1.5; }
+.hole-item-actions { display:flex; gap:6px; margin-top:8px; }
+.hole-item-actions .button { flex:1; padding:6px 8px; font-size:10px; }

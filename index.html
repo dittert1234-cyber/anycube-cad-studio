@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="app-version" content="0.6.0">
+  <meta name="app-version" content="0.7.0">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Anycube CAD Studio – browserbasiertes CAD-Projekt">
   <title>Anycube CAD Studio</title>
-  <link rel="stylesheet" href="style.css?v=0.6.0">
+  <link rel="stylesheet" href="style.css?v=0.7.0">
 </head>
 <body>
   <header class="topbar">
@@ -23,7 +23,7 @@
 
   <main class="workspace">
     <aside class="sidebar">
-      <div class="panel-heading"><span>WERKZEUGE</span><span class="muted">V 0.6.0</span></div>
+      <div class="panel-heading"><span>WERKZEUGE</span><span class="muted">V 0.7.0</span></div>
       <section class="tool-group">
         <h2>Grundkörper</h2>
         <button class="tool active" data-shape="box"><span class="tool-icon">▰</span> Quader</button>
@@ -118,6 +118,9 @@
         </div>
         <button class="button button-primary full" id="addHoleBtn">Bohrung erzeugen</button>
         <button class="button button-quiet full" id="clearHolesBtn">Alle Bohrungen entfernen</button>
+        <div class="hole-list-heading"><strong>Vorhandene Bohrungen</strong><span id="holeCount">0</span></div>
+        <div id="holeList" class="hole-list"><p class="muted tiny">Noch keine Bohrungen vorhanden.</p></div>
+        <button class="button button-quiet full" id="cancelHoleEditBtn" hidden>Bearbeitung abbrechen</button>
         <p class="muted tiny" id="holeStatus" aria-live="polite">Bohrungen entlang der sechs Hauptrichtungen. Positionen werden ab den jeweiligen Bauteilkanten gemessen.</p>
       </div>
       <div class="property-card">
@@ -137,6 +140,6 @@
       }
     }
   </script>
-  <script type="module" src="script.js?v=0.6.0"></script>
+  <script type="module" src="script.js?v=0.7.0"></script>
 </body>
 </html>
