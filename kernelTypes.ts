@@ -1,6 +1,8 @@
 export type PrimitiveKind = 'box' | 'cylinder' | 'sphere';
 export type EdgeTreatment = 'none' | 'fillet' | 'chamfer';
 export type HoleDefinition = { id: string; x: number; y: number; diameter: number };
+export type ThreadSize = 'M3' | 'M4' | 'M5' | 'M6' | 'M8' | 'M10' | 'M12';
+export type ExternalThreadDefinition = { size: ThreadSize };
 export type PrimitiveParameters = {
   kind: PrimitiveKind;
   width: number;
@@ -10,6 +12,7 @@ export type PrimitiveParameters = {
   edgeTreatment: EdgeTreatment;
   edgeAmount: number;
   holes: HoleDefinition[];
+  thread: ExternalThreadDefinition | null;
 };
 export type CadKernelStatus = 'not-initialized' | 'initializing' | 'ready' | 'error';
 export type CadWorkerCommand =
