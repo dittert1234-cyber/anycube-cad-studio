@@ -79,11 +79,22 @@ test('OpenCascade loads, builds solids, creates positioned holes and exports CAD
   await expect(statusMessage).toContainText('Kugel als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
 
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'STEP', exact: true }).click();
+  await page.getByRole('button', { name: '3MF', exact: true }).click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toMatch(/\.step$/i);
+  expect(download.suggestedFilename()).toMatch(/\.3mf$/i);
+  const stream = await download.createReadStream();
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const archive = unzipSync(Buffer.concat(chunks));
+  expect(archive['[Content_Types].xml']).toBeTruthy();
+  expect(archive['_rels/.rels']).toBeTruthy();
+  expect(archive['3D/3dmodel.model']).toBeTruthy();
+  const modelXml = strFromU8(archive['3D/3dmodel.model']);
+  expect(modelXml).toContain('unit="millimeter"');
+  expect(modelXml).toContain('<vertices>');
+  expect(modelXml).toContain('<triangles>');
+  expect(modelXml).toMatch(/<triangle v1="/);
 });
-
 
 test('ChatGPT CAD JSON can be imported as a real parametric cylinder', async ({ page }) => {
   test.setTimeout(180000);
