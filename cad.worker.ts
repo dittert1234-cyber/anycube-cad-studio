@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 // @ts-ignore Replicad runtime file is resolved by Vite from node_modules.
+import opencascade from './node_modules/replicad-opencascadejs/src/replicad_single.js';
 import wasmUrl from './node_modules/replicad-opencascadejs/src/replicad_single.wasm?url';
 import { setOC, makeBaseBox, makeCylinder, makeSphere } from 'replicad';
 import type { CadWorkerRequest, CadWorkerResponse, PrimitiveParameters } from './kernelTypes';
