@@ -49,6 +49,9 @@ test('OpenCascade loads, builds solids, creates positioned holes and exports CAD
   await page.getByRole('button', { name: 'Bohrung 1 entfernen' }).click();
   await page.locator('select').first().selectOption('none');
   await page.getByRole('button', { name: 'Zylinder', exact: true }).click();
+  await expect(page.locator('.empty-overlay')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'STL', exact: true })).toBeDisabled();
+  await expect(page.locator('.viewport-head')).toContainText('Zylinder');
   await buildButton.click();
   await expect(statusMessage).toContainText('Zylinder als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
   await page.getByRole('button', { name: 'Zylinder', exact: true }).click();
