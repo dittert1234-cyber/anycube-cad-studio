@@ -1,13 +1,11 @@
 import { test, expect } from '@playwright/test';
 
-test('OpenCascade loads, builds solids and exports CAD files', async ({ page }) => {
+test('OpenCascade loads, builds solids, creates positioned holes and exports CAD files', async ({ page }) => {
   await page.goto('/kernel.html');
-
   await expect(page.locator('.status')).toContainText('OpenCascade bereit', { timeout: 120000 });
 
   const buildButton = page.getByRole('button', { name: '3D-Modell berechnen' });
   const statusMessage = page.locator('.message p');
-
   await buildButton.click();
   await expect(statusMessage).toContainText('Quader als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
   await expect(page.getByRole('button', { name: 'STL', exact: true })).toBeEnabled();
@@ -21,20 +19,32 @@ test('OpenCascade loads, builds solids and exports CAD files', async ({ page }) 
   await page.locator('select').first().selectOption('fillet');
   await buildButton.click();
   await expect(statusMessage).toContainText('Quader als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
-
   await page.locator('select').first().selectOption('chamfer');
   await buildButton.click();
   await expect(statusMessage).toContainText('Quader als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
 
-  await page.getByLabel('Zentrale Durchgangsbohrung').check();
+  const draftInputs = page.locator('.hole-draft input');
+  await draftInputs.nth(0).fill('-12');
+  await draftInputs.nth(1).fill('0');
+  await draftInputs.nth(2).fill('6');
+  await page.getByRole('button', { name: '+ Bohrung hinzufügen' }).click();
+  await draftInputs.nth(0).fill('12');
+  await page.getByRole('button', { name: '+ Bohrung hinzufügen' }).click();
+  await expect(page.locator('.hole-item')).toHaveCount(2);
   await buildButton.click();
-  await expect(statusMessage).toContainText('Quader als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
+  await expect(statusMessage).toContainText('2 Bohrungen berücksichtigt', { timeout: 120000 });
+
+  await page.locator('.hole-item').nth(1).locator('input').nth(0).fill('0');
+  await buildButton.click();
+  await expect(statusMessage).toContainText('überschneidet sich mit Bohrung 1', { timeout: 120000 });
+  await page.locator('.hole-item').nth(1).locator('input').nth(0).fill('12');
+  await buildButton.click();
+  await expect(statusMessage).toContainText('2 Bohrungen berücksichtigt', { timeout: 120000 });
 
   await page.locator('select').first().selectOption('none');
   await page.getByRole('button', { name: 'Zylinder', exact: true }).click();
   await buildButton.click();
   await expect(statusMessage).toContainText('Zylinder als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
-
   await page.getByRole('button', { name: 'Kugel', exact: true }).click();
   await buildButton.click();
   await expect(statusMessage).toContainText('Kugel als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
