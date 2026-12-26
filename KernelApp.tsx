@@ -144,7 +144,7 @@ export default function App() {
     if (Math.abs(x) > 50 || Math.abs(y) > 50 || params.sketchPoints.length >= 80) return;
     const last = params.sketchPoints[params.sketchPoints.length - 1];
     if (last && Math.hypot(last[0] - x, last[1] - y) < 0.25) return;
-    update('sketchPoints', [...params.sketchPoints, [x, y]]);
+    update('sketchPoints', [...params.sketchPoints, [x, y] as [number, number]]);
   };
   const sketchSvgPoints = params.sketchPoints.map(([x, y]) => (160 + x * 3) + ',' + (160 - y * 3)).join(' ');
 
