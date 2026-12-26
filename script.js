@@ -2,8 +2,8 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.m
 import { OrbitControls } from "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/controls/OrbitControls.js";
 import { Brush, Evaluator, SUBTRACTION } from "https://esm.sh/three-bvh-csg@0.0.17?external=three";
 
-// Anycube CAD Studio v0.7.3 – Bohrungswerkzeug aktiviert
-console.info('Anycube CAD Studio v0.7.3');
+// Anycube CAD Studio v0.8.0 – Bohrungen direkt im 3D-Modell auswählen
+console.info('Anycube CAD Studio v0.8.0');
 const viewport = document.getElementById("viewport");
 const canvas = document.getElementById("cadCanvas");
 const engineStatus = document.getElementById("engineStatus");
@@ -48,6 +48,7 @@ const baseMaterial = new THREE.MeshStandardMaterial({
 let currentMesh = null;
 let currentShape = "box";
 let holes = [];
+let editingHoleIndex = null;
 // Separate, orange inner-wall sleeves make every bore visible in the 3D view.
 let holeVisuals = [];
 const holeVisualMaterial = new THREE.MeshStandardMaterial({
@@ -58,6 +59,7 @@ function clearHoleVisuals() {
   for (const visual of holeVisuals) {
     scene.remove(visual);
     visual.geometry.dispose();
+    if (visual.material !== holeVisualMaterial) visual.material.dispose();
   }
   holeVisuals = [];
 }
@@ -171,7 +173,13 @@ function applyStoredHoles() {
     const visualLength = hole.type === "through" ? size[axis] : cutLength;
     const visualCenter = { ...pos, [axis]: hole.type === "through" ? center[axis] : surface - sign * cutLength / 2 };
     const visualGeometry = new THREE.CylinderGeometry(radius * 0.965, radius * 0.965, visualLength * 0.985, 64, 1, true);
-    const visual = new THREE.Mesh(visualGeometry, holeVisualMaterial);
+    const visual = new THREE.Mesh(visualGeometry, holeVisualMaterial.clone());
+    visual.userData.holeIndex = holeVisuals.length;
+    if (editingHoleIndex === visual.userData.holeIndex) {
+      visual.material.color.setHex(0xffd34e);
+      visual.material.emissive.setHex(0x9a6500);
+      visual.material.emissiveIntensity = 0.65;
+    }
     visual.position.set(visualCenter.x, visualCenter.y, visualCenter.z);
     if (axis === "x") visual.rotation.z = Math.PI / 2;
     if (axis === "z") visual.rotation.x = Math.PI / 2;
@@ -307,8 +315,6 @@ const holeList = document.getElementById("holeList");
 const holeCount = document.getElementById("holeCount");
 const addHoleBtn = document.getElementById("addHoleBtn");
 const cancelHoleEditBtn = document.getElementById("cancelHoleEditBtn");
-let editingHoleIndex = null;
-
 function readHoleEditor() {
   const dims = readDimensions();
   const diameter = Number(document.getElementById("holeDiameter").value);
@@ -330,6 +336,7 @@ function resetHoleEditor() {
   addHoleBtn.textContent = "Bohrung erzeugen";
   cancelHoleEditBtn.hidden = true;
   renderHoleList();
+  updateHoleVisualSelection();
 }
 
 function renderHoleList() {
@@ -371,7 +378,43 @@ function editHole(index) {
   cancelHoleEditBtn.hidden = false;
   holeStatus.textContent = `Bohrung ${index + 1} wird bearbeitet.`;
   renderHoleList();
+  updateHoleVisualSelection();
 }
+
+function updateHoleVisualSelection() {
+  holeVisuals.forEach((visual, index) => {
+    const selected = index === editingHoleIndex;
+    visual.material.color.setHex(selected ? 0xffd34e : 0xff8a24);
+    visual.material.emissive.setHex(selected ? 0x9a6500 : 0x7a2d00);
+    visual.material.emissiveIntensity = selected ? 0.65 : 0.28;
+  });
+}
+
+// Bohrungen lassen sich direkt im 3D-Modell antippen/anklicken.
+const holeRaycaster = new THREE.Raycaster();
+const holePointer = new THREE.Vector2();
+let holePointerStart = null;
+canvas.addEventListener("pointerdown", (event) => {
+  holePointerStart = { x: event.clientX, y: event.clientY };
+}, { passive: true });
+canvas.addEventListener("pointerup", (event) => {
+  if (!holePointerStart) return;
+  const moved = Math.hypot(event.clientX - holePointerStart.x, event.clientY - holePointerStart.y);
+  holePointerStart = null;
+  if (moved > 9 || holeVisuals.length === 0) return;
+  const rect = canvas.getBoundingClientRect();
+  holePointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  holePointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  holeRaycaster.setFromCamera(holePointer, camera);
+  const hits = holeRaycaster.intersectObjects(holeVisuals, false);
+  if (!hits.length) return;
+  const index = hits[0].object.userData.holeIndex;
+  if (Number.isInteger(index)) {
+    editHole(index);
+    holeStatus.textContent = `Bohrung ${index + 1} im 3D-Modell ausgewählt. Werte können rechts angepasst werden.`;
+    holePanel.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+}, { passive: true });
 
 function deleteHole(index) {
   if (!holes[index]) return;
