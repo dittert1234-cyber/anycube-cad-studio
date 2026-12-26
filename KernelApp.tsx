@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { KernelClient } from './kernelClient';
-import type { CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters } from './kernelTypes';
+import type { CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters, ThreadSize } from './kernelTypes';
 
 const names: Record<PrimitiveKind, string> = { box: 'Quader', cylinder: 'Zylinder', sphere: 'Kugel' };
 const initial: PrimitiveParameters = {
   kind: 'box', width: 40, depth: 30, height: 20, diameter: 30,
-  edgeTreatment: 'none', edgeAmount: 2, holes: [],
+  edgeTreatment: 'none', edgeAmount: 2, holes: [], thread: null,
 };
 
 export default function App() {
@@ -22,6 +22,7 @@ export default function App() {
   const nextHoleId = useRef(1);
   const [params, setParams] = useState<PrimitiveParameters>(initial);
   const [holeDraft, setHoleDraft] = useState({ x: 0, y: 0, diameter: 6 });
+  const [threadSize, setThreadSize] = useState<ThreadSize>('M6');
   const [status, setStatus] = useState<CadKernelStatus>('not-initialized');
   const [message, setMessage] = useState('OpenCascade wird geladen …');
   const [busy, setBusy] = useState(false);
@@ -142,6 +143,13 @@ export default function App() {
 
   const removeHole = (id: string) => update('holes', params.holes.filter((hole) => hole.id !== id));
 
+  const applyExternalThread = () => {
+    const nominalDiameter = Number(threadSize.slice(1));
+    update('diameter', nominalDiameter);
+    update('thread', { size: threadSize });
+    update('edgeTreatment', 'none');
+  };
+
   const create = async () => {
     if (!client.current || status !== 'ready' || busy) return;
     setBusy(true);
@@ -183,13 +191,13 @@ export default function App() {
 
   return <main className="app-shell">
     <header className="topbar">
-      <a className="brand" href="./" aria-label="Zur bisherigen Anycube-Oberfläche"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · KERNEL 1.2</small></span></a>
+      <a className="brand" href="./" aria-label="Zur bisherigen Anycube-Oberfläche"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · KERNEL 1.3</small></span></a>
       <div className="top-actions"><span className={`status ${status}`}><i />{status === 'ready' ? 'OpenCascade bereit' : status === 'error' ? 'Kernel-Fehler' : 'Initialisierung'}</span><a className="button button-quiet" href="./">Zur bisherigen Oberfläche</a></div>
     </header>
     <div className="workspace">
       <aside className="panel">
         <p className="eyebrow">PARAMETRISCHES MODELL</p><h2>Grundkörper</h2>
-        {(Object.keys(names) as PrimitiveKind[]).map((shape) => <button key={shape} className={`tool ${params.kind === shape ? 'active' : ''}`} onClick={() => { update('kind', shape); if (shape === 'sphere') update('edgeTreatment', 'none'); }}>{names[shape]}</button>)}
+        {(Object.keys(names) as PrimitiveKind[]).map((shape) => <button key={shape} className={`tool ${params.kind === shape ? 'active' : ''}`} onClick={() => { update('kind', shape); if (shape !== 'cylinder') update('thread', null); if (shape === 'sphere') update('edgeTreatment', 'none'); }}>{names[shape]}</button>)}
         {params.kind === 'box' ? <>
           <label className="field-label">Breite X (mm)<input type="number" min="1" max="2000" value={params.width} onChange={(e) => update('width', Number(e.target.value))} /></label>
           <label className="field-label">Tiefe Y (mm)<input type="number" min="1" max="2000" value={params.depth} onChange={(e) => update('depth', Number(e.target.value))} /></label>
@@ -202,6 +210,12 @@ export default function App() {
         <label className="field-label">Bearbeitung<select value={params.edgeTreatment} disabled={!canEditEdges} onChange={(e) => update('edgeTreatment', e.target.value as EdgeTreatment)}><option value="none">Keine</option><option value="fillet">Abrundung</option><option value="chamfer">Fase</option></select></label>
         {params.edgeTreatment !== 'none' && <label className="field-label">Radius / Fasenmaß (mm)<input type="number" min="0.1" step="0.1" value={params.edgeAmount} onChange={(e) => update('edgeAmount', Number(e.target.value))} /></label>}
         {!canEditEdges && <p className="small-note">Eine Kugel hat keine scharfen Kanten zum Abrunden oder Anfasen.</p>}
+        <div className="section-rule" /><p className="eyebrow">METRISCHE GEWINDE · NEU</p>
+        <p className="small-note">Erzeugt ein echtes, schraubenförmiges ISO-Metrik-Außengewinde als 3D-Volumengeometrie. In dieser Ausbaustufe auf Zylindern.</p>
+        <label className="field-label">Gewindegröße<select value={threadSize} onChange={(e) => setThreadSize(e.target.value as ThreadSize)}>{(['M3','M4','M5','M6','M8','M10','M12'] as ThreadSize[]).map((size) => <option key={size} value={size}>{size} · Regelgewinde</option>)}</select></label>
+        <button className="tool add-hole" disabled={params.kind !== 'cylinder'} onClick={applyExternalThread}>+ Außengewinde anwenden</button>
+        {params.thread && <p className="small-note">Aktiv: {params.thread.size} · Gewinde über die gesamte Zylinderhöhe.</p>}
+        <button className="tool" disabled={!params.thread} onClick={() => update('thread', null)}>Gewinde entfernen</button>
         <div className="section-rule" /><p className="eyebrow">BOHRUNGEN · NEU</p>
         <p className="small-note">Jede Bohrung verläuft parallel zur Z-Achse durch das Bauteil. X/Y werden von der Bauteilmitte aus gemessen.</p>
         <div className="hole-draft">
@@ -228,7 +242,7 @@ export default function App() {
         <div className="viewport" ref={viewportRef}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
         <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL oder STEP exportierst.' : message)}</p></div>
       </section>
-      <aside className="panel info-panel"><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel</li><li>Abrundung und Fase an geeigneten Kanten</li><li>Bis zu 32 frei positionierte Durchgangsbohrungen</li><li>Automatische Prüfung von Randabständen und Überschneidungen</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL- und STEP-Export</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Bohrungen werden als echte boolesche Volumenoperationen erzeugt.</div><div className="note warning">Gewinde, Wandstärken, 3MF-Export, Baugruppen und KI-Konstruktion folgen in weiteren Ausbaustufen.</div></aside>
+      <aside className="panel info-panel"><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel</li><li>Abrundung und Fase an geeigneten Kanten</li><li>Bis zu 32 frei positionierte Durchgangsbohrungen</li><li>ISO-Metrik-Außengewinde M3 bis M12 als echte Helix auf Zylindern</li><li>Automatische Prüfung von Randabständen und Überschneidungen</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL- und STEP-Export</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Bohrungen werden als echte boolesche Volumenoperationen erzeugt.</div><div className="note warning">Innengewinde, Sacklochgewinde, Wandstärken, 3MF-Export, Baugruppen und KI-Konstruktion folgen in weiteren Ausbaustufen.</div></aside>
     </div>
   </main>;
 }
