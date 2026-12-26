@@ -280,7 +280,25 @@ ${aiDescription}`;
         </> : params.kind === 'cylinder' ? <>
           <label className="field-label">Durchmesser (mm)<input type="number" min="1" max="2000" value={params.diameter} onChange={(e) => update('diameter', Number(e.target.value))} /></label>
           <label className="field-label">Höhe (mm)<input type="number" min="1" max="2000" value={params.height} onChange={(e) => update('height', Number(e.target.value))} /></label>
-        </> : <label className="field-label">Durchmesser (mm)<input type="number" min="1" max="2000" value={params.diameter} onChange={(e) => update('diameter', Number(e.target.value))} /></label>}
+        </> : params.kind === 'sphere' ? <label className="field-label">Durchmesser (mm)<input type="number" min="1" max="2000" value={params.diameter} onChange={(e) => update('diameter', Number(e.target.value))} /></label> : <label className="field-label">Extrusionshöhe (mm)<input type="number" min="1" max="2000" value={params.height} onChange={(e) => update('height', Number(e.target.value))} /></label>}
+        {params.kind === 'extrusion' && <>
+          <div className="section-rule" /><p className="eyebrow">2D-SKIZZE · XY-EBENE</p>
+          <p className="small-note">Klicke in das Zeichenfeld, um Punkte zu setzen. Koordinaten werden in mm mit 0,5-mm-Raster erfasst. Zeichenbereich: −50 bis +50 mm.</p>
+          <svg className="sketch-canvas" viewBox="0 0 320 320" role="img" aria-label="2D-Skizze – hier Punkte für das Profil setzen" onClick={addSketchPoint}>
+            <defs>
+              <pattern id="sketch-grid-small" width="3" height="3" patternUnits="userSpaceOnUse"><path d="M 3 0 L 0 0 0 3" fill="none" stroke="#29384a" strokeWidth="0.35" /></pattern>
+              <pattern id="sketch-grid-large" width="15" height="15" patternUnits="userSpaceOnUse"><rect width="15" height="15" fill="url(#sketch-grid-small)" /><path d="M 15 0 L 0 0 0 15" fill="none" stroke="#3b5068" strokeWidth="0.6" /></pattern>
+            </defs>
+            <rect x="0" y="0" width="320" height="320" fill="url(#sketch-grid-large)" />
+            <line x1="160" y1="0" x2="160" y2="320" stroke="#6c8baa" strokeWidth="0.8" />
+            <line x1="0" y1="160" x2="320" y2="160" stroke="#6c8baa" strokeWidth="0.8" />
+            {params.sketchPoints.length >= 3 && <polygon points={sketchSvgPoints} fill="#4a9eff" fillOpacity="0.16" stroke="#65b4ff" strokeWidth="1.8" />}
+            {params.sketchPoints.length > 0 && params.sketchPoints.length < 3 && <polyline points={sketchSvgPoints} fill="none" stroke="#65b4ff" strokeWidth="1.8" />}
+            {params.sketchPoints.map(([x, y], index) => <g key={index}><circle cx={160 + x * 3} cy={160 - y * 3} r="3.5" fill="#65b4ff" /><text x={166 + x * 3} y={156 - y * 3} fill="#d9e8f7" fontSize="9">{index + 1}</text></g>)}
+          </svg>
+          <div className="sketch-actions"><button className="tool" disabled={params.sketchPoints.length === 0} onClick={() => update('sketchPoints', params.sketchPoints.slice(0, -1))}>Letzten Punkt entfernen</button><button className="tool" disabled={params.sketchPoints.length === 0} onClick={() => update('sketchPoints', [])}>Skizze leeren</button></div>
+          <p className="small-note">{params.sketchPoints.length} Punkte · {params.sketchPoints.length >= 3 ? 'Profil kann extrudiert werden.' : 'Mindestens 3 Punkte erforderlich.'}</p>
+        </>}
         <div className="section-rule" /><p className="eyebrow">KANTENBEARBEITUNG</p>
         <label className="field-label">Bearbeitung<select value={params.edgeTreatment} disabled={!canEditEdges} onChange={(e) => update('edgeTreatment', e.target.value as EdgeTreatment)}><option value="none">Keine</option><option value="fillet">Abrundung</option><option value="chamfer">Fase</option></select></label>
         {params.edgeTreatment !== 'none' && <label className="field-label">Radius / Fasenmaß (mm)<input type="number" min="0.1" step="0.1" value={params.edgeAmount} onChange={(e) => update('edgeAmount', Number(e.target.value))} /></label>}
