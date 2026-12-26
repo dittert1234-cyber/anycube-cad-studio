@@ -148,6 +148,13 @@ test('2D sketch profile extrudes into a solid and accepts a positioned hole', as
   await expect(page.locator('.message p')).toContainText('Skizzen-Extrusion als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
   await expect(page.locator('.message p')).toContainText('1 Bohrung berücksichtigt');
   await expect(page.getByRole('button', { name: '3MF', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Skizze leeren' }).click();
+  const bowTie = [[100, 205], [220, 115], [100, 115], [220, 205]];
+  for (const [x, y] of bowTie) {
+    await canvas.click({ position: { x: bounds.width * x / 320, y: bounds.height * y / 320 } });
+  }
+  await page.getByRole('button', { name: '3D-Modell berechnen' }).click();
+  await expect(page.locator('.message p')).toContainText('Die Skizze schneidet sich selbst', { timeout: 120000 });
 });
 
 test('ChatGPT CAD JSON can be imported as a real parametric cylinder', async ({ page }) => {
