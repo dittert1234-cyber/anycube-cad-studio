@@ -96,7 +96,8 @@ function applyStoredHoles() {
     if (hole.type === "blind" && (cutDepth <= 0 || cutDepth > bodyHeight)) continue;
 
     const cutterGeometry = new THREE.CylinderGeometry(radius, radius, cutDepth, 64);
-    const cutter = new Brush(cutterGeometry, new THREE.MeshBasicMaterial());
+    const cutterMaterial = new THREE.MeshBasicMaterial();
+    const cutter = new Brush(cutterGeometry, cutterMaterial);
     cutter.position.set(x, bodyHeight - cutDepth / 2, z);
     cutter.updateMatrixWorld(true);
 
@@ -118,8 +119,7 @@ function applyStoredHoles() {
 
     previousGeometry.dispose();
     cutterGeometry.dispose();
-    cutter.material.dispose();
-    result.material?.dispose();
+    cutterMaterial.dispose();
   }
 }
 
@@ -265,7 +265,8 @@ document.getElementById("addHoleBtn").addEventListener("click", () => {
     holes.pop();
     console.error("Bohrungsberechnung fehlgeschlagen:", error);
     createShape("box");
-    holeStatus.textContent = "Bohrung konnte nicht berechnet werden. Bitte Seite neu laden und erneut versuchen.";
+    const detail = error && error.message ? error.message : String(error);
+    holeStatus.textContent = "Berechnungsfehler: " + detail;
   }
 });
 
