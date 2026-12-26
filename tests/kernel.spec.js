@@ -47,6 +47,15 @@ test('OpenCascade loads, builds solids, creates positioned holes and exports CAD
   await page.getByRole('button', { name: 'Zylinder', exact: true }).click();
   await buildButton.click();
   await expect(statusMessage).toContainText('Zylinder als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
+  await page.getByRole('button', { name: 'Zylinder', exact: true }).click();
+  await page.getByLabel('Gewindegröße').selectOption('M6');
+  await page.getByRole('button', { name: '+ Außengewinde anwenden' }).click();
+  await expect(page.locator('.panel > label.field-label').filter({ hasText: 'Durchmesser (mm)' }).locator('input')).toHaveValue('6');
+  await buildButton.click();
+  await expect(statusMessage).toContainText('metrisches Außengewinde M6 als Helix erzeugt', { timeout: 120000 });
+  await expect(page.getByRole('button', { name: 'STL', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Gewinde entfernen' }).click();
+
   await page.getByRole('button', { name: 'Kugel', exact: true }).click();
   await buildButton.click();
   await expect(statusMessage).toContainText('Kugel als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });

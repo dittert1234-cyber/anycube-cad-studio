@@ -3,6 +3,8 @@
 import opencascade from 'replicad-opencascadejs';
 import wasmUrl from 'replicad-opencascadejs/wasm?url';
 import { setOC, makeBaseBox, makeCylinder, makeSphere } from 'replicad';
+// @ts-ignore replicad-threads ships its runtime bundle without TypeScript declarations.
+import { makeThread, metricThreadConfig } from 'replicad-threads';
 import type { CadWorkerRequest, CadWorkerResponse, PrimitiveParameters } from './kernelTypes';
 
 const scope = self as DedicatedWorkerGlobalScope;
@@ -49,6 +51,15 @@ function validate(p: PrimitiveParameters) {
     throw new Error('Es sind maximal 32 Bohrungen pro Bauteil möglich.');
   }
   const outerRadius = p.diameter / 2;
+  if (p.thread) {
+    if (p.kind !== 'cylinder') throw new Error('Außengewinde sind derzeit nur für Zylinder verfügbar.');
+    const nominal = Number(p.thread.size.slice(1));
+    if (!Number.isFinite(nominal) || Math.abs(p.diameter - nominal) > 0.001) {
+      throw new Error(`Für ${p.thread.size} muss der Zylinderdurchmesser ${nominal} mm betragen.`);
+    }
+    const pitches: Record<string, number> = { M3: 0.5, M4: 0.7, M5: 0.8, M6: 1, M8: 1.25, M10: 1.5, M12: 1.75 };
+    if (p.height < pitches[p.thread.size] * 2) throw new Error(`Das Bauteil ist für ${p.thread.size} zu kurz. Mindestlänge: ${(pitches[p.thread.size] * 2).toFixed(2)} mm.`);
+  }
   for (let i = 0; i < p.holes.length; i++) {
     const hole = p.holes[i];
     if (![hole.x, hole.y, hole.diameter].every(Number.isFinite) || hole.diameter <= 0 || hole.diameter > 2000) {
@@ -75,14 +86,20 @@ function validate(p: PrimitiveParameters) {
 
 function buildShape(p: PrimitiveParameters) {
   validate(p);
+  const threadConfig = p.thread ? metricThreadConfig(p.thread.size, p.height, true, 0) : null;
   let shape = p.kind === 'box'
     ? makeBaseBox(p.width, p.depth, p.height)
     : p.kind === 'cylinder'
-      ? makeCylinder(p.diameter / 2, p.height)
+      ? makeCylinder(threadConfig?.radius ?? p.diameter / 2, p.height)
       : makeSphere(p.diameter / 2);
 
   if (p.edgeTreatment === 'fillet') shape = shape.fillet(p.edgeAmount);
   if (p.edgeTreatment === 'chamfer') shape = shape.chamfer(p.edgeAmount);
+
+  if (threadConfig) {
+    const helicalThread = makeThread(threadConfig);
+    shape = shape.fuse(helicalThread);
+  }
 
   for (const hole of p.holes) {
     const radius = hole.diameter / 2;
@@ -114,9 +131,10 @@ scope.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
     const step = await shape.blobSTEP().arrayBuffer();
     const label = p.kind === 'box' ? 'Quader' : p.kind === 'cylinder' ? 'Zylinder' : 'Kugel';
     const holeText = p.holes.length === 1 ? '1 Bohrung' : `${p.holes.length} Bohrungen`;
+    const threadText = p.thread ? `; metrisches Außengewinde ${p.thread.size} als Helix erzeugt` : '';
     const response: CadWorkerResponse = {
       id: request.id, type: 'primitive-result', status: 'ready',
-      message: `${label} als OpenCascade-Volumenkörper berechnet; ${holeText} berücksichtigt. STL und STEP wurden erzeugt.`,
+      message: `${label} als OpenCascade-Volumenkörper berechnet; ${holeText} berücksichtigt${threadText}. STL und STEP wurden erzeugt.`,
       stl, step,
     };
     scope.postMessage(response, [stl, step]);
