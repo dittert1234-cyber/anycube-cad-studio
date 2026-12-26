@@ -2,8 +2,8 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.m
 import { OrbitControls } from "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/controls/OrbitControls.js";
 import { Brush, Evaluator, SUBTRACTION } from "https://esm.sh/three-bvh-csg@0.0.17?external=three";
 
-// Anycube CAD Studio v0.7.0 – Bohrungen für Quader, Zylinder und Kugel
-console.info('Anycube CAD Studio v0.7.0');
+// Anycube CAD Studio v0.7.1 – Bohrungen für Quader, Zylinder und Kugel
+console.info('Anycube CAD Studio v0.7.1');
 const viewport = document.getElementById("viewport");
 const canvas = document.getElementById("cadCanvas");
 const engineStatus = document.getElementById("engineStatus");
@@ -118,7 +118,12 @@ function applyStoredHoles() {
       if (Math.hypot(pos.x,pos.z)+radius>r) throw new Error("Die Bohrung liegt außerhalb der Kreisfläche.");
     } else {
       for (const k of other) {
-        if (pos[k] < radius || pos[k] > size[k]-radius) throw new Error("Die Bohrposition liegt außerhalb der Bauteilfläche.");
+        // Eingaben X/Z werden ab linker bzw. vorderer Kante gemessen.
+        // Die Three.js-Geometrie ist auf X/Z jedoch um den Ursprung zentriert.
+        const edgePosition = (k === "y") ? pos[k] : pos[k] + size[k] / 2;
+        if (edgePosition < radius || edgePosition > size[k] - radius) {
+          throw new Error("Die Bohrposition liegt außerhalb der Bauteilfläche.");
+        }
       }
     }
     const cutLength = hole.type === "through" ? Math.max(size.x,size.y,size.z)*2+0.1 : hole.depth*MM_TO_SCENE;

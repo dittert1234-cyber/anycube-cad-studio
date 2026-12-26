@@ -91,3 +91,15 @@ textarea { min-height:92px; resize:vertical; font-size:12px; }
 .hole-item-detail { margin-top:4px; color:var(--muted); font-size:10px; line-height:1.5; }
 .hole-item-actions { display:flex; gap:6px; margin-top:8px; }
 .hole-item-actions .button { flex:1; padding:6px 8px; font-size:10px; }
+
+/* v0.7.1: zuverlässige Bedienung der Eingabefelder auf Touch-Geräten */
+.properties { position: relative; z-index: 2; }
+#holePanel { position: relative; z-index: 3; }
+#holePanel input, #holePanel select, #holePanel button,
+#dimensionCard input, .property-card input, .property-card select {
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-appearance: auto;
+}
