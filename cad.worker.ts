@@ -55,6 +55,7 @@ function validate(p: PrimitiveParameters) {
     const nominal = Number(p.thread.size.slice(1));
     const pitches: Record<string, number> = { M3: 0.5, M4: 0.7, M5: 0.8, M6: 1, M8: 1.25, M10: 1.5, M12: 1.75 };
     const pitch = pitches[p.thread.size];
+    if (!Number.isFinite(pitch)) throw new Error('Unbekannte metrische Gewindegröße.');
     if (p.thread.mode === 'external') {
       if (p.kind !== 'cylinder') throw new Error('Außengewinde sind derzeit nur für Zylinder verfügbar.');
       if (!Number.isFinite(nominal) || Math.abs(p.diameter - nominal) > 0.001) throw new Error(`Für ${p.thread.size} muss der Zylinderdurchmesser ${nominal} mm betragen.`);
@@ -72,16 +73,13 @@ function validate(p: PrimitiveParameters) {
         if (Math.hypot(x - hole.x, y - hole.y) < nominal / 2 + hole.diameter / 2) throw new Error(`Das Innengewinde überschneidet sich mit Bohrung ${i + 1}.`);
       }
     }
-    for (let i = 0; i < p.holes.length; i++) {
-      const hole = p.holes[i];
-      if (hole.depth !== undefined && (p.kind === 'sphere' || !Number.isFinite(hole.depth) || hole.depth <= 0 || hole.depth > p.height)) throw new Error(`Bohrung ${i + 1}: Sacklochtiefe muss größer 0 und höchstens ${p.height} mm sein. Bei Kugeln sind Sacklöcher nicht verfügbar.`);
-    }
   }
   for (let i = 0; i < p.holes.length; i++) {
     const hole = p.holes[i];
     if (![hole.x, hole.y, hole.diameter].every(Number.isFinite) || hole.diameter <= 0 || hole.diameter > 2000) {
       throw new Error(`Bohrung ${i + 1}: Bitte gültige Positionen und einen positiven Durchmesser eingeben.`);
     }
+    if (hole.depth !== undefined && (p.kind === 'sphere' || !Number.isFinite(hole.depth) || hole.depth <= 0 || hole.depth > p.height)) throw new Error(`Bohrung ${i + 1}: Sacklochtiefe muss größer 0 und höchstens ${p.height} mm sein. Bei Kugeln sind Sacklöcher nicht verfügbar.`);
     const r = hole.diameter / 2;
     if (p.kind === 'box' && (Math.abs(hole.x) + r >= p.width / 2 || Math.abs(hole.y) + r >= p.depth / 2)) {
       throw new Error(`Bohrung ${i + 1} liegt zu nah an oder außerhalb der Bauteilkante.`);
@@ -103,7 +101,7 @@ function validate(p: PrimitiveParameters) {
 
 function buildShape(p: PrimitiveParameters) {
   validate(p);
-  const threadConfig = p.thread ? metricThreadConfig(p.thread.size, p.height, true, 0) : null;
+  const threadConfig = p.thread?.mode === 'external' ? metricThreadConfig(p.thread.size, p.height, true, 0) : null;
   let shape = p.kind === 'box'
     ? makeBaseBox(p.width, p.depth, p.height)
     : p.kind === 'cylinder'
