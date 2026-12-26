@@ -86,9 +86,21 @@ function validateSketch(points: [number, number][]) {
 }
 
 function validate(p: PrimitiveParameters) {
-  const values = [p.width, p.depth, p.height, p.diameter, p.edgeAmount];
-  if (values.some((value) => !Number.isFinite(value) || value <= 0)) {
-    throw new Error('Alle Maße müssen positive Zahlen größer als 0 sein.');
+  // Validate only dimensions that are actually used by the selected primitive.
+  // This mirrors the UI JSON importer and prevents irrelevant zero values from
+  // rejecting otherwise valid AI-generated CAD instructions.
+  const activeDimensions = p.kind === 'box'
+    ? [p.width, p.depth, p.height]
+    : p.kind === 'cylinder'
+      ? [p.diameter, p.height]
+      : p.kind === 'sphere'
+        ? [p.diameter]
+        : [p.height];
+  if (activeDimensions.some((value) => !Number.isFinite(value) || value <= 0 || value > 2000)) {
+    throw new Error('Die für diesen Grundkörper benötigten Maße müssen größer als 0 und höchstens 2000 mm sein.');
+  }
+  if (p.edgeTreatment !== 'none' && (!Number.isFinite(p.edgeAmount) || p.edgeAmount <= 0)) {
+    throw new Error('Für Abrundung oder Fase muss das Bearbeitungsmaß größer als 0 sein.');
   }
   if (p.kind === 'box' && (p.width > 2000 || p.depth > 2000 || p.height > 2000)) {
     throw new Error('Die Abmessungen dürfen maximal 2000 mm betragen.');
