@@ -197,6 +197,50 @@ export default function App() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
+  const [aiDescription, setAiDescription] = useState('');
+  const [aiJson, setAiJson] = useState('');
+  const [aiNotice, setAiNotice] = useState('');
+
+  const buildAiPrompt = () => {
+    const prompt = `Du bist mein CAD-Konstruktionsassistent für Anycube CAD Studio. Erstelle aus meiner Beschreibung einen technisch plausiblen, parametrischen CAD-Auftrag. Gib ausschließlich ein gültiges JSON-Objekt zurück, ohne Markdown und ohne Erklärtext. Verwende genau dieses Schema:
+{
+  "kind": "box | cylinder | sphere",
+  "width": 40,
+  "depth": 30,
+  "height": 20,
+  "diameter": 30,
+  "edgeTreatment": "none | fillet | chamfer",
+  "edgeAmount": 2,
+  "holes": [{"id":"1","x":0,"y":0,"diameter":6}],
+  "thread": null
+}
+Regeln: Maße in mm; kind muss box, cylinder oder sphere sein; Bohrungen sind parallel zur Z-Achse und X/Y beziehen sich auf die Bauteilmitte; Sacklöcher dürfen zusätzlich "depth" enthalten; Gewinde darf null sein oder {"mode":"external"|"internal","size":"M3"|"M4"|"M5"|"M6"|"M8"|"M10"|"M12"} und bei Innengewinden zusätzlich x,y,depth enthalten. Keine unbekannten Eigenschaften. Erfinde keine fehlenden kritischen Maße: frage zuerst nach. Prüfe Wandstärken, Randabstände und Kollisionen. Beschreibung:
+${aiDescription}`;
+    void navigator.clipboard.writeText(prompt).then(() => setAiNotice('Konstruktions-Prompt kopiert. Öffne ChatGPT, füge ihn ein und ergänze bei Bedarf ein Bild.')).catch(() => setAiNotice('Kopieren nicht möglich. Markiere den Prompt und kopiere ihn manuell.'));
+  };
+
+  const importAiJson = () => {
+    try {
+      const parsed = JSON.parse(aiJson) as PrimitiveParameters;
+      if (!parsed || !['box', 'cylinder', 'sphere'].includes(parsed.kind) ||
+          !['none', 'fillet', 'chamfer'].includes(parsed.edgeTreatment) ||
+          ![parsed.width, parsed.depth, parsed.height, parsed.diameter, parsed.edgeAmount].every((v) => Number.isFinite(v) && v > 0) ||
+          !Array.isArray(parsed.holes) || parsed.holes.length > 32 ||
+          !(parsed.thread === null || (parsed.thread && ['external', 'internal'].includes(parsed.thread.mode) && ['M3','M4','M5','M6','M8','M10','M12'].includes(parsed.thread.size)))) {
+        throw new Error('Das JSON entspricht nicht dem Anycube-CAD-Schema.');
+      }
+      setParams(parsed);
+      setStl(null);
+      setStep(null);
+      setBuiltParams(null);
+      setOperationError(null);
+      setAiNotice('CAD-Auftrag übernommen. Prüfe die Maße und berechne anschließend das 3D-Modell.');
+      setMessage('KI-CAD-Auftrag übernommen. Bitte Modell berechnen.');
+    } catch (error) {
+      setAiNotice(error instanceof Error ? error.message : 'Ungültiges JSON.');
+    }
+  };
+
   const canEditEdges = params.kind !== 'sphere';
   const canCreate = status === 'ready' && !busy;
 
@@ -252,6 +296,13 @@ export default function App() {
             <label>Tiefe<input type="number" min="0.5" max={params.height} step="0.5" placeholder="Durchgang" value={hole.depth ?? ''} onChange={(e) => updateHole(hole.id, 'depth', e.target.value === '' ? null : Number(e.target.value))} /></label>
           </div>
         </div>)}</div>}
+        <div className="section-rule" /><p className="eyebrow">KI-CAD · CHATGPT</p>
+        <p className="small-note">Ohne API-Kosten: Beschreibung hier eingeben, den Konstruktions-Prompt kopieren und in ChatGPT einfügen. Du kannst dort auch ein Referenzbild mitsenden. Das zurückgegebene JSON hier einfügen und übernehmen.</p>
+        <label className="field-label">Was soll konstruiert werden?<textarea className="ai-textarea" rows={4} value={aiDescription} onChange={(e) => setAiDescription(e.target.value)} placeholder="z. B. Eine Spardose, 120 mm hoch, 60 mm Durchmesser, mit Münzschlitz und verschließbarem Boden." /></label>
+        <button className="tool ai-action" disabled={!aiDescription.trim()} onClick={buildAiPrompt}>ChatGPT-Prompt kopieren</button>
+        <label className="field-label">ChatGPT-CAD-JSON<textarea className="ai-textarea ai-json" rows={7} value={aiJson} onChange={(e) => setAiJson(e.target.value)} placeholder="Hier das JSON aus ChatGPT einfügen …" /></label>
+        <button className="tool ai-action" disabled={!aiJson.trim()} onClick={importAiJson}>CAD-Auftrag übernehmen</button>
+        {aiNotice && <p className="small-note" role="status">{aiNotice}</p>}
         <div className="section-rule" />
         <button className="primary" disabled={!canCreate} onClick={create}>{busy ? 'Berechne …' : '3D-Modell berechnen'}</button>
         <div className="export-row"><button className="tool" disabled={!stl || busy || modelOutOfDate} onClick={() => download(stl, 'stl')}>STL</button><button className="tool" disabled={!step || busy || modelOutOfDate} onClick={() => download(step, 'step')}>STEP</button></div>
