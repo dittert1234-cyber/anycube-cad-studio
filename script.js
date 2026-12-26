@@ -2,8 +2,8 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.m
 import { OrbitControls } from "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/controls/OrbitControls.js";
 import { Brush, Evaluator, SUBTRACTION } from "https://esm.sh/three-bvh-csg@0.0.17?external=three";
 
-// Anycube CAD Studio v0.7.1 – Bohrungen für Quader, Zylinder und Kugel
-console.info('Anycube CAD Studio v0.7.1');
+// Anycube CAD Studio v0.7.2 – farblich hervorgehobene Bohrungen
+console.info('Anycube CAD Studio v0.7.2');
 const viewport = document.getElementById("viewport");
 const canvas = document.getElementById("cadCanvas");
 const engineStatus = document.getElementById("engineStatus");
@@ -48,6 +48,19 @@ const baseMaterial = new THREE.MeshStandardMaterial({
 let currentMesh = null;
 let currentShape = "box";
 let holes = [];
+// Separate, orange inner-wall sleeves make every bore visible in the 3D view.
+let holeVisuals = [];
+const holeVisualMaterial = new THREE.MeshStandardMaterial({
+  color: 0xff8a24, emissive: 0x7a2d00, emissiveIntensity: 0.28,
+  metalness: 0.12, roughness: 0.42, side: THREE.DoubleSide
+});
+function clearHoleVisuals() {
+  for (const visual of holeVisuals) {
+    scene.remove(visual);
+    visual.geometry.dispose();
+  }
+  holeVisuals = [];
+}
 const csgEvaluator = new Evaluator();
 csgEvaluator.useGroups = false;
 csgEvaluator.consolidateGroups = false;
@@ -79,6 +92,7 @@ function readDimensions() {
 }
 
 function applyStoredHoles() {
+  clearHoleVisuals();
   if (!currentMesh || holes.length === 0) return;
   const dims = readDimensions();
   if (!dims) return;
@@ -152,10 +166,24 @@ function applyStoredHoles() {
     currentMesh.quaternion.copy(result.quaternion);
     currentMesh.scale.copy(result.scale);
     currentMesh.geometry.computeVertexNormals();
+
+    // Farbige Innenwand innerhalb des echten CSG-Lochs (keine Abdeckscheibe).
+    const visualLength = hole.type === "through" ? size[axis] : cutLength;
+    const visualCenter = { ...pos, [axis]: hole.type === "through" ? center[axis] : surface - sign * cutLength / 2 };
+    const visualGeometry = new THREE.CylinderGeometry(radius * 0.965, radius * 0.965, visualLength * 0.985, 64, 1, true);
+    const visual = new THREE.Mesh(visualGeometry, holeVisualMaterial);
+    visual.position.set(visualCenter.x, visualCenter.y, visualCenter.z);
+    if (axis === "x") visual.rotation.z = Math.PI / 2;
+    if (axis === "z") visual.rotation.x = Math.PI / 2;
+    visual.renderOrder = 2;
+    scene.add(visual);
+    holeVisuals.push(visual);
+
     old.dispose(); targetGeometry.dispose(); cutterGeometry.dispose(); cutterMaterial.dispose();
   }
 }
 function createShape(type) {
+  clearHoleVisuals();
   const dimensions = readDimensions();
   if (!dimensions) return;
 

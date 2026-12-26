@@ -92,7 +92,7 @@ textarea { min-height:92px; resize:vertical; font-size:12px; }
 .hole-item-actions { display:flex; gap:6px; margin-top:8px; }
 .hole-item-actions .button { flex:1; padding:6px 8px; font-size:10px; }
 
-/* v0.7.1: zuverlässige Bedienung der Eingabefelder auf Touch-Geräten */
+/* v0.7.2: zuverlässige Bedienung der Eingabefelder auf Touch-Geräten */
 .properties { position: relative; z-index: 2; }
 #holePanel { position: relative; z-index: 3; }
 #holePanel input, #holePanel select, #holePanel button,
