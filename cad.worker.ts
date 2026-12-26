@@ -99,17 +99,20 @@ function validate(p: PrimitiveParameters) {
   if (p.kind === 'extrusion') {
     validateSketch(p.sketchPoints);
     if (p.height > 2000) throw new Error('Die Extrusionshöhe darf maximal 2000 mm betragen.');
-    if (p.edgeTreatment !== 'none') throw new Error('Kantenbearbeitung für Skizzen-Extrusionen folgt in einer späteren Ausbaustufe.');
     if (p.thread) throw new Error('Gewinde auf Skizzen-Extrusionen sind noch nicht verfügbar.');
     if (p.hollow) throw new Error('Hohlkörper aus Skizzen-Extrusionen folgen in einer späteren Ausbaustufe.');
   }
   if (p.kind === 'sphere' && p.diameter > 2000) {
     throw new Error('Der Kugeldurchmesser darf maximal 2000 mm betragen.');
   }
-  if (p.edgeTreatment !== 'none' && (p.kind === 'sphere' || p.kind === 'extrusion')) {
-    throw new Error('Eine Kugel oder Skizzen-Extrusion besitzt in dieser Ausbaustufe keine auswählbaren Außenkanten für Abrundung oder Fase.');
+  if (p.edgeTreatment !== 'none' && p.kind === 'sphere') {
+    throw new Error('Eine Kugel besitzt keine scharfen Außenkanten für eine Abrundung oder Fase.');
   }
-  const smallest = p.kind === 'box' ? Math.min(p.width, p.depth, p.height) : p.kind === 'extrusion' ? p.height : Math.min(p.diameter, p.height);
+  const sketchBounds = p.kind === 'extrusion' ? {
+    width: Math.max(...p.sketchPoints.map(([x]) => x)) - Math.min(...p.sketchPoints.map(([x]) => x)),
+    depth: Math.max(...p.sketchPoints.map(([, y]) => y)) - Math.min(...p.sketchPoints.map(([, y]) => y)),
+  } : null;
+  const smallest = p.kind === 'box' ? Math.min(p.width, p.depth, p.height) : p.kind === 'extrusion' ? Math.min(p.height, sketchBounds!.width, sketchBounds!.depth) : Math.min(p.diameter, p.height);
   if (p.edgeTreatment !== 'none' && p.edgeAmount >= smallest / 2) {
     throw new Error('Abrundung/Fase ist zu groß. Wähle weniger als die Hälfte des kleinsten Maßes.');
   }
