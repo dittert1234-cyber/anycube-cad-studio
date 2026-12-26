@@ -21,8 +21,10 @@ export default function App() {
   const meshRef = useRef<THREE.Mesh | null>(null);
   const nextHoleId = useRef(1);
   const [params, setParams] = useState<PrimitiveParameters>(initial);
-  const [holeDraft, setHoleDraft] = useState({ x: 0, y: 0, diameter: 6 });
+  const [holeDraft, setHoleDraft] = useState<{ x: number; y: number; diameter: number; depth: number | null }>({ x: 0, y: 0, diameter: 6, depth: null });
   const [threadSize, setThreadSize] = useState<ThreadSize>('M6');
+  const [threadMode, setThreadMode] = useState<'external' | 'internal'>('external');
+  const [threadDraft, setThreadDraft] = useState({ x: 0, y: 0, depth: 12 });
   const [status, setStatus] = useState<CadKernelStatus>('not-initialized');
   const [message, setMessage] = useState('OpenCascade wird geladen …');
   const [busy, setBusy] = useState(false);
@@ -133,21 +135,29 @@ export default function App() {
 
   const addHole = () => {
     if (params.holes.length >= 32) { setMessage('Maximal 32 Bohrungen pro Bauteil möglich.'); return; }
-    const hole: HoleDefinition = { id: String(nextHoleId.current++), ...holeDraft };
+    const hole: HoleDefinition = { id: String(nextHoleId.current++), x: holeDraft.x, y: holeDraft.y, diameter: holeDraft.diameter, ...(holeDraft.depth === null ? {} : { depth: holeDraft.depth }) };
     update('holes', [...params.holes, hole]);
   };
 
-  const updateHole = (id: string, key: 'x' | 'y' | 'diameter', value: number) => {
-    update('holes', params.holes.map((hole) => hole.id === id ? { ...hole, [key]: value } : hole));
+  const updateHole = (id: string, key: 'x' | 'y' | 'diameter' | 'depth', value: number | null) => {
+    update('holes', params.holes.map((hole) => {
+      if (hole.id !== id) return hole;
+      if (key === 'depth' && value === null) { const { depth: _depth, ...throughHole } = hole; return throughHole; }
+      return { ...hole, [key]: value } as HoleDefinition;
+    }));
   };
 
   const removeHole = (id: string) => update('holes', params.holes.filter((hole) => hole.id !== id));
 
-  const applyExternalThread = () => {
-    const nominalDiameter = Number(threadSize.slice(1));
-    update('diameter', nominalDiameter);
-    update('thread', { size: threadSize });
-    update('edgeTreatment', 'none');
+  const applyThread = () => {
+    if (threadMode === 'external') {
+      const nominalDiameter = Number(threadSize.slice(1));
+      update('diameter', nominalDiameter);
+      update('thread', { mode: 'external', size: threadSize });
+      update('edgeTreatment', 'none');
+    } else {
+      update('thread', { mode: 'internal', size: threadSize, x: threadDraft.x, y: threadDraft.y, depth: threadDraft.depth });
+    }
   };
 
   const create = async () => {
@@ -212,9 +222,15 @@ export default function App() {
         {!canEditEdges && <p className="small-note">Eine Kugel hat keine scharfen Kanten zum Abrunden oder Anfasen.</p>}
         <div className="section-rule" /><p className="eyebrow">METRISCHE GEWINDE · NEU</p>
         <p className="small-note">Erzeugt ein echtes, schraubenförmiges ISO-Metrik-Außengewinde als 3D-Volumengeometrie. In dieser Ausbaustufe auf Zylindern.</p>
+        <label className="field-label">Gewindeart<select value={threadMode} onChange={(e) => setThreadMode(e.target.value as 'external' | 'internal')}><option value="external">Außengewinde</option><option value="internal">Innengewinde</option></select></label>
         <label className="field-label">Gewindegröße<select value={threadSize} onChange={(e) => setThreadSize(e.target.value as ThreadSize)}>{(['M3','M4','M5','M6','M8','M10','M12'] as ThreadSize[]).map((size) => <option key={size} value={size}>{size} · Regelgewinde</option>)}</select></label>
-        <button className="tool add-hole" disabled={params.kind !== 'cylinder'} onClick={applyExternalThread}>+ Außengewinde anwenden</button>
-        {params.thread && <p className="small-note">Aktiv: {params.thread.size} · Gewinde über die gesamte Zylinderhöhe.</p>}
+        {threadMode === 'internal' && <div className="hole-draft">
+          <label className="field-label">Position X (mm)<input type="number" step="0.5" value={threadDraft.x} onChange={(e) => setThreadDraft((v) => ({ ...v, x: Number(e.target.value) }))} /></label>
+          <label className="field-label">Position Y (mm)<input type="number" step="0.5" value={threadDraft.y} onChange={(e) => setThreadDraft((v) => ({ ...v, y: Number(e.target.value) }))} /></label>
+          <label className="field-label">Gewindetiefe (mm)<input type="number" min="1" step="0.5" value={threadDraft.depth} onChange={(e) => setThreadDraft((v) => ({ ...v, depth: Number(e.target.value) }))} /></label>
+        </div>}
+        <button className="tool add-hole" disabled={threadMode === 'external' ? params.kind !== 'cylinder' : params.kind === 'sphere'} onClick={applyThread}>+ {threadMode === 'external' ? 'Außengewinde' : 'Innengewinde'} anwenden</button>
+        {params.thread && <p className="small-note">Aktiv: {params.thread.mode === 'external' ? 'Außengewinde' : 'Innengewinde'} {params.thread.size}{params.thread.mode === 'internal' ? ` · Tiefe ${params.thread.depth} mm` : ''}.</p>}
         <button className="tool" disabled={!params.thread} onClick={() => update('thread', null)}>Gewinde entfernen</button>
         <div className="section-rule" /><p className="eyebrow">BOHRUNGEN · NEU</p>
         <p className="small-note">Jede Bohrung verläuft parallel zur Z-Achse durch das Bauteil. X/Y werden von der Bauteilmitte aus gemessen.</p>
@@ -222,6 +238,7 @@ export default function App() {
           <label className="field-label">Position X (mm)<input type="number" step="0.5" value={holeDraft.x} onChange={(e) => setHoleDraft((v) => ({ ...v, x: Number(e.target.value) }))} /></label>
           <label className="field-label">Position Y (mm)<input type="number" step="0.5" value={holeDraft.y} onChange={(e) => setHoleDraft((v) => ({ ...v, y: Number(e.target.value) }))} /></label>
           <label className="field-label">Durchmesser (mm)<input type="number" min="0.5" step="0.5" value={holeDraft.diameter} onChange={(e) => setHoleDraft((v) => ({ ...v, diameter: Number(e.target.value) }))} /></label>
+          <label className="field-label">Tiefe (mm, leer = Durchgang)<input type="number" min="0.5" max={params.height} step="0.5" value={holeDraft.depth ?? ''} onChange={(e) => setHoleDraft((v) => ({ ...v, depth: e.target.value === '' ? null : Number(e.target.value) }))} /></label>
           <button className="tool add-hole" disabled={params.holes.length >= 32} onClick={addHole}>+ Bohrung hinzufügen</button>
         </div>
         <div className="hole-list-head"><b>Vorhandene Bohrungen</b><span>{params.holes.length}/32</span></div>
@@ -231,6 +248,7 @@ export default function App() {
             <label>X<input type="number" step="0.5" value={hole.x} onChange={(e) => updateHole(hole.id, 'x', Number(e.target.value))} /></label>
             <label>Y<input type="number" step="0.5" value={hole.y} onChange={(e) => updateHole(hole.id, 'y', Number(e.target.value))} /></label>
             <label>Ø<input type="number" min="0.5" step="0.5" value={hole.diameter} onChange={(e) => updateHole(hole.id, 'diameter', Number(e.target.value))} /></label>
+            <label>Tiefe<input type="number" min="0.5" max={params.height} step="0.5" placeholder="Durchgang" value={hole.depth ?? ''} onChange={(e) => updateHole(hole.id, 'depth', e.target.value === '' ? null : Number(e.target.value))} /></label>
           </div>
         </div>)}</div>}
         <div className="section-rule" />
@@ -242,7 +260,7 @@ export default function App() {
         <div className="viewport" ref={viewportRef}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
         <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL oder STEP exportierst.' : message)}</p></div>
       </section>
-      <aside className="panel info-panel"><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel</li><li>Abrundung und Fase an geeigneten Kanten</li><li>Bis zu 32 frei positionierte Durchgangsbohrungen</li><li>ISO-Metrik-Außengewinde M3 bis M12 als echte Helix auf Zylindern</li><li>Automatische Prüfung von Randabständen und Überschneidungen</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL- und STEP-Export</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Bohrungen werden als echte boolesche Volumenoperationen erzeugt.</div><div className="note warning">Innengewinde, Sacklochgewinde, Wandstärken, 3MF-Export, Baugruppen und KI-Konstruktion folgen in weiteren Ausbaustufen.</div></aside>
+      <aside className="panel info-panel"><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel</li><li>Abrundung und Fase an geeigneten Kanten</li><li>Bis zu 32 frei positionierte Durchgangsbohrungen</li><li>ISO-Metrik-Außen- und Innengewinde M3 bis M12 als echte Helix</li><li>Durchgangs- und Sacklochbohrungen mit einstellbarer Tiefe</li><li>Automatische Prüfung von Randabständen und Überschneidungen</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL- und STEP-Export</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Bohrungen werden als echte boolesche Volumenoperationen erzeugt.</div><div className="note warning">Sacklochgewinde, Wandstärken, 3MF-Export, Baugruppen und KI-Konstruktion folgen in weiteren Ausbaustufen.</div></aside>
     </div>
   </main>;
 }
