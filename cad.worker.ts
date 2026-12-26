@@ -224,7 +224,7 @@ scope.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
     }
     const p = request.parameters;
     const shape = buildShape(p);
-    const stl = await shape.blobSTL({ tolerance: 0.08, angularTolerance: 0.08 }).arrayBuffer();
+    const stl = await shape.blobSTL({ binary: true, tolerance: 0.08, angularTolerance: 0.08 }).arrayBuffer();
     const step = await shape.blobSTEP().arrayBuffer();
     const threeMf = create3MF(stl);
     const label = p.kind === 'box' ? 'Quader' : p.kind === 'cylinder' ? 'Zylinder' : 'Kugel';
