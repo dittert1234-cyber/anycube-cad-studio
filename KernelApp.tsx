@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { KernelClient } from './kernelClient';
 import type { BooleanDefinition, CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters, ThreadSize } from './kernelTypes';
+import { validateFigureCadDocument, type FigureCadDocument } from './figureTypes';
 
 const names: Record<PrimitiveKind, string> = { box: 'Quader', cylinder: 'Zylinder', sphere: 'Kugel', extrusion: 'Skizze' };
 const initial: PrimitiveParameters = {
@@ -33,7 +34,9 @@ export default function App() {
   const [step, setStep] = useState<ArrayBuffer | null>(null);
   const [threeMf, setThreeMf] = useState<ArrayBuffer | null>(null);
   const [builtParams, setBuiltParams] = useState<PrimitiveParameters | null>(null);
-  const modelOutOfDate = builtParams !== null && JSON.stringify(builtParams) !== JSON.stringify(params);
+  const modelOutOfDate = builtFigureJson !== null
+    ? builtFigureJson !== figureJson
+    : builtParams !== null && JSON.stringify(builtParams) !== JSON.stringify(params);
 
   useEffect(() => {
     const c = new KernelClient((next, text) => { setStatus(next); setMessage(text); });
@@ -225,6 +228,8 @@ export default function App() {
   const [aiDescription, setAiDescription] = useState('');
   const [aiJson, setAiJson] = useState('');
   const [aiNotice, setAiNotice] = useState('');
+  const [figureJson, setFigureJson] = useState('');
+  const [builtFigureJson, setBuiltFigureJson] = useState<string | null>(null);
 
   const buildAiPrompt = () => {
     const prompt = `Du bist mein CAD-Konstruktionsassistent für Anycube CAD Studio. Erstelle aus meiner Beschreibung einen technisch plausiblen, parametrischen CAD-Auftrag. Gib ausschließlich ein gültiges JSON-Objekt zurück, ohne Markdown und ohne Erklärtext. Verwende genau dieses Schema:
@@ -312,6 +317,62 @@ ${aiDescription}`;
       setMessage('KI-CAD-Auftrag übernommen. Bitte Modell berechnen.');
     } catch (error) {
       setAiNotice(error instanceof Error ? error.message : 'Ungültiges JSON.');
+    }
+  };
+
+  const buildFigurePrompt = () => {
+    const prompt = `Du bist der Anycube Figuren-CAD-Konstrukteur. Erzeuge aus meiner Beschreibung eine maßhaltige, mehrteilige 3D-Figur. Gib ausschließlich ein JSON-Objekt nach diesem Schema zurück:
+{
+  "schema": "anycube.figure",
+  "version": 1,
+  "name": "Figurenname",
+  "units": "mm",
+  "targetHeight": 120,
+  "parts": [
+    {
+      "id": "body",
+      "name": "Körper",
+      "kind": "cylinder",
+      "dimensions": { "diameter": 28, "height": 55 },
+      "position": { "x": 0, "y": 0, "z": 0 },
+      "rotation": { "x": 0, "y": 0, "z": 0 },
+      "parentId": null,
+      "assembly": "union"
+    }
+  ]
+}
+Regeln: Maße und Positionen in mm. Erlaubte Grundformen sind box, cylinder und sphere. Quader brauchen width/depth/height, Zylinder diameter/height, Kugeln diameter. Jede Komponente erhält eindeutige id, name, position, rotation, parentId (ID oder null) und assembly (union oder separate). Drehungen in Grad. Alle Positionen sind relativ zum Figurenursprung; Elternteile dienen nur der logischen Zuordnung. Maximal 100 Teile. Die Figur soll druckbar konstruiert sein: Teile ausreichend dick, keine unrealistischen dünnen Verbindungen. Verwende einfache Volumenkörper, keine Meshes. Erfinde keine kritischen Maße; frage bei fehlenden Angaben nach. Beschreibung:
+${aiDescription}`;
+    void navigator.clipboard.writeText(prompt).then(() => setAiNotice('Figuren-CAD-Prompt kopiert. In ChatGPT einfügen und bei Bedarf ein Referenzbild mitsenden.')).catch(() => setAiNotice('Kopieren nicht möglich. Prompt bitte manuell kopieren.'));
+  };
+
+  const createFigure = async () => {
+    if (!client.current || status !== 'ready' || busy) return;
+    try {
+      const normalized = figureJson.trim().replace(/^\\x60{3}(?:json)?\\s*/i, '').replace(/\\s*\\x60{3}$/, '');
+      const parsed: unknown = JSON.parse(normalized);
+      const validation = validateFigureCadDocument(parsed);
+      if (!validation.valid) throw new Error(validation.errors.join(' '));
+      setBusy(true);
+      setOperationError(null);
+      setMessage('OpenCascade setzt die Einzelteile zur Figur zusammen …');
+      const snapshot: FigureCadDocument = structuredClone(validation.document);
+      const result = await client.current.createFigure(snapshot);
+      if (result.type !== 'primitive-result') throw new Error(result.message);
+      setStl(result.stl);
+      setStep(result.step);
+      setThreeMf(result.threeMf);
+      setBuiltParams(null);
+      setBuiltFigureJson(figureJson);
+      setMessage(result.message);
+      setAiNotice('Figur erfolgreich berechnet. STL, STEP und 3MF sind verfügbar.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setOperationError(message);
+      setMessage(message);
+      setAiNotice(message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -429,6 +490,11 @@ ${aiDescription}`;
         <label className="field-label">ChatGPT-CAD-JSON<textarea className="ai-textarea ai-json" rows={7} value={aiJson} onChange={(e) => setAiJson(e.target.value)} placeholder="Hier das JSON aus ChatGPT einfügen …" /></label>
         <button className="tool ai-action" disabled={!aiJson.trim()} onClick={importAiJson}>CAD-Auftrag übernehmen</button>
         {aiNotice && <p className="small-note" role="status">{aiNotice}</p>}
+        <div className="section-rule" /><p className="eyebrow">FIGUREN-CAD · MEHRTEILIGE MODELLE</p>
+        <p className="small-note">Erzeuge Figuren aus einzelnen Grundkörpern. Kopf, Körper, Arme, Beine und Zubehör können unabhängig positioniert und gedreht werden. Für organische Freiformen ist diese erste Ausbaustufe noch nicht gedacht.</p>
+        <button className="tool ai-action" disabled={!aiDescription.trim()} onClick={buildFigurePrompt}>Figuren-CAD-Prompt kopieren</button>
+        <label className="field-label">Figuren-CAD-JSON<textarea className="ai-textarea ai-json" rows={10} value={figureJson} onChange={(e) => setFigureJson(e.target.value)} placeholder='{"schema":"anycube.figure","version":1,"name":"Figur","units":"mm","targetHeight":120,"parts":[...]}' /></label>
+        <button className="primary" disabled={!figureJson.trim() || status !== 'ready' || busy} onClick={createFigure}>{busy ? 'Figur wird berechnet …' : 'Figur als 3D-Modell erstellen'}</button>
         <div className="section-rule" />
         <button className="primary" disabled={!canCreate} onClick={create}>{busy ? 'Berechne …' : '3D-Modell berechnen'}</button>
         <div className="export-row"><button className="tool" disabled={!stl || busy || modelOutOfDate} onClick={() => download(stl, 'stl')}>STL</button><button className="tool" disabled={!step || busy || modelOutOfDate} onClick={() => download(step, 'step')}>STEP</button><button className="tool" disabled={!threeMf || busy || modelOutOfDate} onClick={() => download(threeMf, '3mf')}>3MF</button></div>
