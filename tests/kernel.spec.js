@@ -280,3 +280,25 @@ test('AI figure JSON builds a positioned multi-part assembly and exports 3MF', a
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/\.3mf$/i);
 });
+
+
+test('AI figure JSON rejects unknown fields and invalid parent references', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.goto('/kernel.html');
+  await expect(page.locator('.status')).toContainText('OpenCascade bereit', { timeout: 120000 });
+  const basePart = {
+    id: 'body', name: 'Körper', kind: 'box',
+    dimensions: { width: 20, depth: 20, height: 30 },
+    position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 },
+    parentId: null, assembly: 'union'
+  };
+  const doc = { schema: 'anycube.figure', version: 1, name: 'Ungültige Figur', units: 'mm', targetHeight: 30, parts: [basePart], surprise: true };
+  await page.getByLabel('Figuren-CAD-JSON').fill(JSON.stringify(doc));
+  await page.getByRole('button', { name: 'Figur als 3D-Modell erstellen' }).click();
+  await expect(page.locator('.message p')).toContainText('unbekannte Eigenschaften');
+  delete doc.surprise;
+  doc.parts[0].parentId = 'missing-part';
+  await page.getByLabel('Figuren-CAD-JSON').fill(JSON.stringify(doc));
+  await page.getByRole('button', { name: 'Figur als 3D-Modell erstellen' }).click();
+  await expect(page.locator('.message p')).toContainText('verweist auf kein gültiges Teil');
+});
