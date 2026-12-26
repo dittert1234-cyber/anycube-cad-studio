@@ -249,19 +249,54 @@ ${aiDescription}`;
 
   const importAiJson = () => {
     try {
-      const parsed = JSON.parse(aiJson) as PrimitiveParameters;
+      // Accept common chat formatting without weakening the structural validation.
+      const normalizedJson = aiJson
+        .replace(/[“”„]/g, '"')
+        .replace(/[‘’]/g, "'")
+        .trim()
+        .replace(/^\x60{3}(?:json)?\s*/i, '')
+        .replace(/\s*\x60{3}$/, '');
+      const raw: unknown = JSON.parse(normalizedJson);
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new Error('Bitte ein einzelnes JSON-Objekt einfügen.');
+      }
+      const parsed = raw as PrimitiveParameters;
       parsed.hollow = parsed.hollow ?? null;
       parsed.sketchPoints = parsed.sketchPoints ?? [];
       parsed.booleanOperation = parsed.booleanOperation ?? null;
-      if (!parsed || !['box', 'cylinder', 'sphere', 'extrusion'].includes(parsed.kind) ||
+      const positive = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0;
+      const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
+      const validBaseDimensions =
+        (parsed.kind === 'box' && positive(parsed.width) && positive(parsed.depth) && positive(parsed.height)) ||
+        (parsed.kind === 'cylinder' && positive(parsed.diameter) && positive(parsed.height)) ||
+        (parsed.kind === 'sphere' && positive(parsed.diameter)) ||
+        (parsed.kind === 'extrusion' && positive(parsed.height));
+      const validEdges = parsed.edgeTreatment === 'none' ||
+        (['fillet', 'chamfer'].includes(parsed.edgeTreatment) && positive(parsed.edgeAmount));
+      const validHoles = Array.isArray(parsed.holes) && parsed.holes.length <= 32 &&
+        parsed.holes.every((hole) => hole && typeof hole.id === 'string' && finite(hole.x) &&
+          finite(hole.y) && positive(hole.diameter) && (hole.depth === undefined || positive(hole.depth)));
+      const validThread = parsed.thread === null ||
+        (parsed.thread && ['external', 'internal'].includes(parsed.thread.mode) &&
+          ['M3','M4','M5','M6','M8','M10','M12'].includes(parsed.thread.size) &&
+          (parsed.thread.mode === 'external' || (finite(parsed.thread.x) && finite(parsed.thread.y) && positive(parsed.thread.depth))));
+      const validHollow = parsed.hollow === null ||
+        (parsed.hollow && positive(parsed.hollow.wallThickness) && positive(parsed.hollow.bottomThickness) &&
+          typeof parsed.hollow.openTop === 'boolean' && parsed.kind !== 'extrusion');
+      const validSketch = Array.isArray(parsed.sketchPoints) &&
+        parsed.sketchPoints.every((point) => Array.isArray(point) && point.length === 2 && point.every(finite)) &&
+        (parsed.kind !== 'extrusion' || parsed.sketchPoints.length >= 3);
+      const validBoolean = parsed.booleanOperation === null ||
+        (parsed.booleanOperation && ['union','subtract','intersect'].includes(parsed.booleanOperation.operation) &&
+          ['box','cylinder','sphere'].includes(parsed.booleanOperation.kind) &&
+          [parsed.booleanOperation.width, parsed.booleanOperation.depth, parsed.booleanOperation.height,
+            parsed.booleanOperation.diameter].every(positive) &&
+          [parsed.booleanOperation.x, parsed.booleanOperation.y, parsed.booleanOperation.z].every(finite));
+      if (!['box', 'cylinder', 'sphere', 'extrusion'].includes(parsed.kind) ||
           !['none', 'fillet', 'chamfer'].includes(parsed.edgeTreatment) ||
-          ![parsed.width, parsed.depth, parsed.height, parsed.diameter, parsed.edgeAmount].every((v) => Number.isFinite(v) && v > 0) ||
-          !Array.isArray(parsed.holes) || parsed.holes.length > 32 ||
-          !(parsed.thread === null || (parsed.thread && ['external', 'internal'].includes(parsed.thread.mode) && ['M3','M4','M5','M6','M8','M10','M12'].includes(parsed.thread.size))) ||
-          !(parsed.hollow === null || (parsed.hollow && Number.isFinite(parsed.hollow.wallThickness) && parsed.hollow.wallThickness > 0 && Number.isFinite(parsed.hollow.bottomThickness) && parsed.hollow.bottomThickness > 0 && typeof parsed.hollow.openTop === 'boolean')) ||
-          !Array.isArray(parsed.sketchPoints) || parsed.sketchPoints.some((point) => !Array.isArray(point) || point.length !== 2 || !point.every((v) => Number.isFinite(v))) || (parsed.kind === 'extrusion' && parsed.sketchPoints.length < 3) ||
-          !(parsed.booleanOperation === null || (parsed.booleanOperation && ['union','subtract','intersect'].includes(parsed.booleanOperation.operation) && ['box','cylinder','sphere'].includes(parsed.booleanOperation.kind) && [parsed.booleanOperation.width,parsed.booleanOperation.depth,parsed.booleanOperation.height,parsed.booleanOperation.diameter,parsed.booleanOperation.x,parsed.booleanOperation.y,parsed.booleanOperation.z].every(Number.isFinite)))) {
-        throw new Error('Das JSON entspricht nicht dem Anycube-CAD-Schema.');
+          !validBaseDimensions || !validEdges || !validHoles || !validThread ||
+          !validHollow || !validSketch || !validBoolean) {
+        throw new Error('Das JSON entspricht nicht dem Anycube-CAD-Schema. Prüfe die Maße und Pflichtfelder für den gewählten Körper.');
       }
       setParams(parsed);
       setStl(null);
