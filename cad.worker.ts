@@ -107,7 +107,7 @@ function validate(p: PrimitiveParameters) {
     throw new Error('Der Kugeldurchmesser darf maximal 2000 mm betragen.');
   }
   if (p.edgeTreatment !== 'none' && (p.kind === 'sphere' || p.kind === 'extrusion')) {
-    throw new Error('Eine Kugel besitzt keine scharfen Außenkanten für Abrundung oder Fase.');
+    throw new Error('Eine Kugel oder Skizzen-Extrusion besitzt in dieser Ausbaustufe keine auswählbaren Außenkanten für Abrundung oder Fase.');
   }
   const smallest = p.kind === 'box' ? Math.min(p.width, p.depth, p.height) : p.kind === 'extrusion' ? p.height : Math.min(p.diameter, p.height);
   if (p.edgeTreatment !== 'none' && p.edgeAmount >= smallest / 2) {
