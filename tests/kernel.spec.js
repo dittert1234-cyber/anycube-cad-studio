@@ -41,6 +41,9 @@ test('OpenCascade loads, builds solids, creates positioned holes and exports CAD
   await buildButton.click();
   await expect(statusMessage).toContainText('2 Bohrungen berücksichtigt', { timeout: 120000 });
 
+  await page.locator('.hole-item').first().locator('input').nth(3).fill('8');
+  await buildButton.click();
+  await expect(statusMessage).toContainText('davon 1 Sackloch', { timeout: 120000 });
   await page.getByRole('button', { name: 'Bohrung 1 entfernen' }).click();
   await page.getByRole('button', { name: 'Bohrung 1 entfernen' }).click();
   await page.locator('select').first().selectOption('none');
@@ -54,6 +57,14 @@ test('OpenCascade loads, builds solids, creates positioned holes and exports CAD
   await buildButton.click();
   await expect(statusMessage).toContainText('metrisches Außengewinde M6 als Helix erzeugt', { timeout: 120000 });
   await expect(page.getByRole('button', { name: 'STL', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Gewinde entfernen' }).click();
+
+  await page.getByRole('button', { name: 'Quader', exact: true }).click();
+  await page.getByLabel('Gewindeart').selectOption('internal');
+  await page.getByLabel('Gewindegröße').selectOption('M6');
+  await page.getByRole('button', { name: '+ Innengewinde anwenden' }).click();
+  await buildButton.click();
+  await expect(statusMessage).toContainText('metrisches Innengewinde M6 als Helix erzeugt', { timeout: 120000 });
   await page.getByRole('button', { name: 'Gewinde entfernen' }).click();
 
   await page.getByRole('button', { name: 'Kugel', exact: true }).click();
