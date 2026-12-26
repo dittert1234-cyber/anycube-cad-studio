@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="app-version" content="0.5.0">
+  <meta name="app-version" content="0.6.0">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Anycube CAD Studio – browserbasiertes CAD-Projekt">
   <title>Anycube CAD Studio</title>
-  <link rel="stylesheet" href="style.css?v=0.5.0">
+  <link rel="stylesheet" href="style.css?v=0.6.0">
 </head>
 <body>
   <header class="topbar">
@@ -23,7 +23,7 @@
 
   <main class="workspace">
     <aside class="sidebar">
-      <div class="panel-heading"><span>WERKZEUGE</span><span class="muted">V 0.5.0</span></div>
+      <div class="panel-heading"><span>WERKZEUGE</span><span class="muted">V 0.6.0</span></div>
       <section class="tool-group">
         <h2>Grundkörper</h2>
         <button class="tool active" data-shape="box"><span class="tool-icon">▰</span> Quader</button>
@@ -92,9 +92,20 @@
         <h2>Bohrung hinzufügen</h2>
         <label for="holeDiameter">Durchmesser (mm)</label>
         <input id="holeDiameter" type="number" min="1" max="2000" step="1" value="10">
-        <label for="holeX">Position X auf der oberen Fläche (mm)</label>
+        <label for="holeDirection">Bohrrichtung</label>
+        <select id="holeDirection">
+          <option value="Y+">Von oben nach unten (Y+)</option>
+          <option value="Y-">Von unten nach oben (Y-)</option>
+          <option value="X+">Von rechts nach links (X+)</option>
+          <option value="X-">Von links nach rechts (X-)</option>
+          <option value="Z+">Von vorne nach hinten (Z+)</option>
+          <option value="Z-">Von hinten nach vorne (Z-)</option>
+        </select>
+        <label for="holeX">Position X (mm, ab linker Seite)</label>
         <input id="holeX" type="number" step="1" value="50">
-        <label for="holeZ">Position Z auf der oberen Fläche (mm)</label>
+        <label for="holeY">Position Y (mm, ab Unterseite)</label>
+        <input id="holeY" type="number" step="1" value="50">
+        <label for="holeZ">Position Z (mm, ab Vorderseite)</label>
         <input id="holeZ" type="number" step="1" value="50">
         <label for="holeType">Bohrungsart</label>
         <select id="holeType">
@@ -107,7 +118,7 @@
         </div>
         <button class="button button-primary full" id="addHoleBtn">Bohrung erzeugen</button>
         <button class="button button-quiet full" id="clearHolesBtn">Alle Bohrungen entfernen</button>
-        <p class="muted tiny" id="holeStatus" aria-live="polite">Axiale Bohrungen auf der oberen Fläche von Quader, Zylinder und Kugel. X/Z werden von der jeweiligen Außenkante gemessen.</p>
+        <p class="muted tiny" id="holeStatus" aria-live="polite">Bohrungen entlang der sechs Hauptrichtungen. Positionen werden ab den jeweiligen Bauteilkanten gemessen.</p>
       </div>
       <div class="property-card">
         <h2>KI-Assistent</h2>
@@ -126,6 +137,6 @@
       }
     }
   </script>
-  <script type="module" src="script.js?v=0.5.0"></script>
+  <script type="module" src="script.js?v=0.6.0"></script>
 </body>
 </html>
