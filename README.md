@@ -1,17 +1,9 @@
-# Anycube CAD Studio – Starter v0.1
+# Anycube CAD Studio v1.0.2
 
-## Dateien
-- `index.html` – Benutzeroberfläche
-- `style.css` – Gestaltung und responsive Layout
-- `script.js` – einfache Interaktionen der Demo
+Alle Dateien liegen absichtlich direkt in diesem einen Ordner (keine Unterordner).
 
-## Lokal testen
-`index.html` im Browser öffnen. Es ist kein Build-Schritt nötig.
+- `index.html`, `style.css`, `script.js`: bisherige GitHub-Pages-Oberflaeche.
+- `kernel.html` und `KernelApp.tsx` usw.: vorbereitete React-/Replicad-Migrationsbasis.
+- `package.json`: Abhaengigkeiten fuer den spaeteren lokalen Build (`npm install`, `npm run build`).
 
-## Auf GitHub hochladen
-1. Auf GitHub ein neues Repository erstellen, z. B. `anycube-cad-studio`.
-2. Die drei Dateien `index.html`, `style.css` und `script.js` sowie diese README hochladen.
-3. Für eine einfache Vorschau: Repository → Settings → Pages → Deploy from a branch → `main` / `/(root)` → Save.
-
-## Wichtiger Entwicklungsstand
-Dies ist bewusst ein erstes HTML/CSS/JavaScript-Grundgerüst. Es enthält noch keine echte 3D-Geometrie, keinen parametrischen CAD-Kernel und keinen STL-/3MF-Export. Für das zuvor festgelegte Ziel (React + TypeScript + Vite + Three.js + Replicad/OpenCascade.js) sollte dies als UI-Prototyp dienen, nicht als endgültige technische Architektur.
+Hinweis: Die Kernel-Migrationsbasis ist vorbereitet, OpenCascade ist noch nicht initialisiert und ersetzt die bestehende CAD-Engine noch nicht.
