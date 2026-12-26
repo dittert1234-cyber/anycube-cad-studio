@@ -1,9 +1,23 @@
 export type PrimitiveKind = 'box' | 'cylinder' | 'sphere';
-export type PrimitiveParameters = { kind: PrimitiveKind; width: number; depth: number; height: number; diameter: number };
+export type EdgeTreatment = 'none' | 'fillet' | 'chamfer';
+export type PrimitiveParameters = {
+  kind: PrimitiveKind;
+  width: number;
+  depth: number;
+  height: number;
+  diameter: number;
+  edgeTreatment: EdgeTreatment;
+  edgeAmount: number;
+  holeEnabled: boolean;
+  holeDiameter: number;
+};
 export type CadKernelStatus = 'not-initialized' | 'initializing' | 'ready' | 'error';
+export type CadWorkerCommand =
+  | { type: 'initialize' }
+  | { type: 'create-primitive'; parameters: PrimitiveParameters };
 export type CadWorkerRequest =
-  | { id: number; type: 'initialize' }
-  | { id: number; type: 'create-primitive'; parameters: PrimitiveParameters };
+  | ({ id: number } & CadWorkerCommand);
 export type CadWorkerResponse =
   | { id: number; type: 'status'; status: CadKernelStatus; message: string }
-  | { id: number; type: 'primitive-result'; status: CadKernelStatus; message: string; stl: ArrayBuffer };
+  | { id: number; type: 'operation-error'; status: 'ready'; message: string }
+  | { id: number; type: 'primitive-result'; status: 'ready'; message: string; stl: ArrayBuffer; step: ArrayBuffer };

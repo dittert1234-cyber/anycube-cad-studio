@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="app-version" content="1.0.3">
+  <meta name="app-version" content="1.1.0">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Anycube CAD Studio – browserbasiertes CAD-Projekt">
   <title>Anycube CAD Studio</title>
-  <link rel="stylesheet" href="style.css?v=1.0.3">
+  <link rel="stylesheet" href="style.css?v=1.1.0">
 </head>
 <body>
   <header class="topbar">
@@ -16,6 +16,7 @@
     </a>
     <div class="top-actions">
       <span class="status"><i></i> 3D-Engine aktiv</span>
+      <a class="button button-quiet" href="kernel.html">OpenCascade CAD-Kern</a>
       <button class="button button-quiet" id="newProjectBtn">Neues Projekt</button>
       <button class="button button-primary" id="exportBtn">Export vorbereiten</button>
     </div>
@@ -23,7 +24,7 @@
 
   <main class="workspace">
     <aside class="sidebar">
-      <div class="panel-heading"><span>WERKZEUGE</span><span class="muted">V 1.0.1</span></div>
+      <div class="panel-heading"><span>WERKZEUGE</span><span class="muted">V 1.1.0</span></div>
       <section class="tool-group">
         <h2>Grundkörper</h2>
         <button class="tool active" data-shape="box"><span class="tool-icon">▰</span> Quader</button>
@@ -42,7 +43,7 @@
       </section>
       <div class="sidebar-foot">
         <strong>Entwicklungsstand</strong>
-        <p>Three.js ist eingebunden. Die Grundkörper sind echte 3D-Geometrien. Parametrische CAD-Funktionen folgen.</p>
+        <p>Die Startansicht nutzt Three.js. Für präzise Volumenkörper, Abrundungen, Fasen und STEP-Export öffne den OpenCascade CAD-Kern oben rechts.</p>
       </div>
     </aside>
 
