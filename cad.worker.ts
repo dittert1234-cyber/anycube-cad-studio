@@ -13,7 +13,7 @@ async function initializeKernel() {
   if (!initPromise) {
     initPromise = (async () => {
       const oc = await opencascade({ locateFile: () => wasmUrl });
-      setOC(oc);
+      setOC(oc as Parameters<typeof setOC>[0]);
       initialized = true;
     })().catch((error) => {
       initPromise = null;
