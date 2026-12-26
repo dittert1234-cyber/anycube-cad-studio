@@ -34,6 +34,8 @@ export default function App() {
   const [step, setStep] = useState<ArrayBuffer | null>(null);
   const [threeMf, setThreeMf] = useState<ArrayBuffer | null>(null);
   const [builtParams, setBuiltParams] = useState<PrimitiveParameters | null>(null);
+  const [figureJson, setFigureJson] = useState('');
+  const [builtFigureJson, setBuiltFigureJson] = useState<string | null>(null);
   const modelOutOfDate = builtFigureJson !== null
     ? builtFigureJson !== figureJson
     : builtParams !== null && JSON.stringify(builtParams) !== JSON.stringify(params);
@@ -229,8 +231,6 @@ export default function App() {
   const [aiDescription, setAiDescription] = useState('');
   const [aiJson, setAiJson] = useState('');
   const [aiNotice, setAiNotice] = useState('');
-  const [figureJson, setFigureJson] = useState('');
-  const [builtFigureJson, setBuiltFigureJson] = useState<string | null>(null);
 
   const buildAiPrompt = () => {
     const prompt = `Du bist mein CAD-Konstruktionsassistent für Anycube CAD Studio. Erstelle aus meiner Beschreibung einen technisch plausiblen, parametrischen CAD-Auftrag. Gib ausschließlich ein gültiges JSON-Objekt zurück, ohne Markdown und ohne Erklärtext. Verwende genau dieses Schema:
