@@ -22,4 +22,4 @@ export type CadWorkerRequest = ({ id: number } & CadWorkerCommand);
 export type CadWorkerResponse =
   | { id: number; type: 'status'; status: CadKernelStatus; message: string }
   | { id: number; type: 'operation-error'; status: 'ready'; message: string }
-  | { id: number; type: 'primitive-result'; status: 'ready'; message: string; stl: ArrayBuffer; step: ArrayBuffer };
+  | { id: number; type: 'primitive-result'; status: 'ready'; message: string; stl: ArrayBuffer; step: ArrayBuffer; threeMf: ArrayBuffer };
