@@ -1,4 +1,5 @@
-export type PrimitiveKind = 'box' | 'cylinder' | 'sphere';
+export type PrimitiveKind = 'box' | 'cylinder' | 'sphere' | 'extrusion';
+export type SketchPoint = [number, number];
 export type EdgeTreatment = 'none' | 'fillet' | 'chamfer';
 export type HoleDefinition = { id: string; x: number; y: number; diameter: number; depth?: number };
 export type ThreadSize = 'M3' | 'M4' | 'M5' | 'M6' | 'M8' | 'M10' | 'M12';
@@ -15,6 +16,7 @@ export type PrimitiveParameters = {
   holes: HoleDefinition[];
   thread: ThreadDefinition | null;
   hollow: HollowDefinition | null;
+  sketchPoints: SketchPoint[];
 };
 export type CadKernelStatus = 'not-initialized' | 'initializing' | 'ready' | 'error';
 export type CadWorkerCommand =
