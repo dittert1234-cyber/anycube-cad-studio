@@ -124,8 +124,11 @@ export function validateFigureCadDocument(input: unknown): FigureValidationResul
     }
   }
 
+  const validPartIds = new Set(parts.map((part) => part.id));
   for (const part of parts) {
-    if (part.parentId !== null && !ids.has(part.parentId)) errors.push('Teil "' + part.id + '": parentId "' + part.parentId + '" existiert nicht.');
+    if (part.parentId !== null && !validPartIds.has(part.parentId)) {
+      errors.push('Teil "' + part.id + '": parentId "' + part.parentId + '" verweist auf kein gültiges Teil.');
+    }
     if (part.parentId === part.id) errors.push('Teil "' + part.id + '" darf nicht sein eigener Elternteil sein.');
   }
 
