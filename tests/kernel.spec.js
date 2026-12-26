@@ -34,13 +34,15 @@ test('OpenCascade loads, builds solids, creates positioned holes and exports CAD
   await buildButton.click();
   await expect(statusMessage).toContainText('2 Bohrungen berücksichtigt', { timeout: 120000 });
 
-  await page.locator('.hole-item').nth(1).locator('input').nth(0).fill('0');
+  await page.locator('.hole-item').nth(1).locator('input').nth(0).fill('-12');
   await buildButton.click();
   await expect(statusMessage).toContainText('überschneidet sich mit Bohrung 1', { timeout: 120000 });
   await page.locator('.hole-item').nth(1).locator('input').nth(0).fill('12');
   await buildButton.click();
   await expect(statusMessage).toContainText('2 Bohrungen berücksichtigt', { timeout: 120000 });
 
+  await page.getByRole('button', { name: 'Bohrung 1 entfernen' }).click();
+  await page.getByRole('button', { name: 'Bohrung 1 entfernen' }).click();
   await page.locator('select').first().selectOption('none');
   await page.getByRole('button', { name: 'Zylinder', exact: true }).click();
   await buildButton.click();
