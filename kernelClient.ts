@@ -1,4 +1,4 @@
-import type { CadKernelStatus, CadWorkerRequest, CadWorkerResponse, PrimitiveParameters } from './kernelTypes';
+import type { CadKernelStatus, CadWorkerCommand, CadWorkerResponse, PrimitiveParameters } from './kernelTypes';
 
 export class KernelClient {
   private worker: Worker;
@@ -28,7 +28,7 @@ export class KernelClient {
     };
   }
 
-  private send(request: Omit<CadWorkerRequest, 'id'>): Promise<CadWorkerResponse> {
+  private send(request: CadWorkerCommand): Promise<CadWorkerResponse> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timeout = window.setTimeout(() => {
