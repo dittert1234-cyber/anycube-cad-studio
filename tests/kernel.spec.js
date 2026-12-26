@@ -78,3 +78,18 @@ test('OpenCascade loads, builds solids, creates positioned holes and exports CAD
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/\.step$/i);
 });
+
+
+test('ChatGPT CAD JSON can be imported as a real parametric cylinder', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.goto('/kernel.html');
+  await expect(page.locator('.status')).toContainText('OpenCascade bereit', { timeout: 120000 });
+  await page.getByLabel('ChatGPT-CAD-JSON').fill(JSON.stringify({
+    kind: 'cylinder', width: 40, depth: 30, height: 45, diameter: 24,
+    edgeTreatment: 'none', edgeAmount: 2, holes: [], thread: null
+  }));
+  await page.getByRole('button', { name: 'CAD-Auftrag übernehmen' }).click();
+  await expect(page.locator('.viewport-head')).toContainText('Zylinder');
+  await page.getByRole('button', { name: '3D-Modell berechnen' }).click();
+  await expect(page.locator('.message p')).toContainText('Zylinder als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
+});
