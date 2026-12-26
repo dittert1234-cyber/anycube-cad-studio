@@ -75,8 +75,16 @@
       </div>
       <div class="property-card">
         <h2>Objektparameter</h2>
-        <p class="muted small">Die Grundkörper werden jetzt als echte 3D-Objekte dargestellt. Einstellbare Maße ergänzen wir im nächsten Schritt.</p>
         <div class="parameter-row"><span>Objekttyp</span><strong id="objectType">Quader</strong></div>
+        <div class="dimension-grid">
+          <label for="widthInput">Breite X (mm)</label>
+          <input id="widthInput" type="number" min="1" max="2000" step="1" value="100">
+          <label for="depthInput">Tiefe Y (mm)</label>
+          <input id="depthInput" type="number" min="1" max="2000" step="1" value="100">
+          <label for="heightInput">Höhe Z (mm)</label>
+          <input id="heightInput" type="number" min="1" max="2000" step="1" value="100">
+        </div>
+        <p class="muted tiny" id="dimensionStatus" aria-live="polite">Maße werden direkt auf das 3D-Modell angewendet.</p>
         <div class="parameter-row"><span>3D-Engine</span><strong class="status-text">Three.js</strong></div>
       </div>
       <div class="property-card">

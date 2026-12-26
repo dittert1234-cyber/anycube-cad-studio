@@ -44,29 +44,74 @@ const baseMaterial = new THREE.MeshStandardMaterial({
 });
 
 let currentMesh = null;
+let currentShape = "box";
 const shapeNames = { box: "Quader", cylinder: "Zylinder", sphere: "Kugel" };
+const dimensionInputs = {
+  width: document.getElementById("widthInput"),
+  depth: document.getElementById("depthInput"),
+  height: document.getElementById("heightInput")
+};
+const dimensionStatus = document.getElementById("dimensionStatus");
+const MM_TO_SCENE = 0.02; // 100 mm entsprechen 2 Einheiten in der 3D-Szene
+
+function readDimensions() {
+  const values = {
+    width: Number(dimensionInputs.width.value),
+    depth: Number(dimensionInputs.depth.value),
+    height: Number(dimensionInputs.height.value)
+  };
+  for (const [key, value] of Object.entries(values)) {
+    if (!Number.isFinite(value) || value < 1 || value > 2000) {
+      dimensionStatus.textContent = "Bitte Maße zwischen 1 und 2000 mm eingeben.";
+      dimensionStatus.style.color = "#f0a070";
+      return null;
+    }
+  }
+  dimensionStatus.textContent = "Maße werden direkt auf das 3D-Modell angewendet.";
+  dimensionStatus.style.color = "";
+  return values;
+}
 
 function createShape(type) {
+  const dimensions = readDimensions();
+  if (!dimensions) return;
+
   if (currentMesh) {
     scene.remove(currentMesh);
     currentMesh.geometry.dispose();
     currentMesh.material.dispose();
   }
 
+  currentShape = type;
+  const width = dimensions.width * MM_TO_SCENE;
+  const depth = dimensions.depth * MM_TO_SCENE;
+  const height = dimensions.height * MM_TO_SCENE;
   let geometry;
-  if (type === "cylinder") geometry = new THREE.CylinderGeometry(1, 1, 2, 64);
-  else if (type === "sphere") geometry = new THREE.SphereGeometry(1.15, 48, 32);
-  else geometry = new THREE.BoxGeometry(2, 2, 2);
+
+  if (type === "cylinder") {
+    const radius = Math.min(width, depth) / 2;
+    geometry = new THREE.CylinderGeometry(radius, radius, height, 64);
+  } else if (type === "sphere") {
+    geometry = new THREE.SphereGeometry(0.5, 48, 32);
+  } else {
+    geometry = new THREE.BoxGeometry(width, height, depth);
+  }
 
   currentMesh = new THREE.Mesh(geometry, baseMaterial.clone());
-  currentMesh.position.y = type === "sphere" ? 1.15 : 1;
+  if (type === "sphere") currentMesh.scale.set(width, height, depth);
+  currentMesh.position.y = height / 2;
   currentMesh.castShadow = true;
   currentMesh.receiveShadow = true;
   scene.add(currentMesh);
 
   objectType.textContent = shapeNames[type];
-  selectionText.textContent = shapeNames[type] + " ausgewählt";
+  selectionText.textContent = shapeNames[type] + " · " +
+    dimensions.width + " × " + dimensions.depth + " × " + dimensions.height + " mm";
 }
+
+Object.values(dimensionInputs).forEach((input) => {
+  input.addEventListener("change", () => createShape(currentShape));
+});
 
 function resizeRenderer() {
   const width = Math.max(1, viewport.clientWidth);
@@ -89,7 +134,7 @@ document.querySelectorAll(".tool[data-shape]").forEach((button) => {
 
 document.getElementById("resetViewBtn").addEventListener("click", () => {
   camera.position.set(6, 5, 7);
-  controls.target.set(0, 0.8, 0);
+  controls.target.set(0, 1, 0);
   controls.update();
   selectionText.textContent = "Ansicht zurückgesetzt";
 });
@@ -105,6 +150,9 @@ document.getElementById("newProjectBtn").addEventListener("click", () => {
   projectInput.dispatchEvent(new Event("input"));
   document.getElementById("aiPrompt").value = "";
   document.getElementById("promptStatus").textContent = "";
+  dimensionInputs.width.value = "100";
+  dimensionInputs.depth.value = "100";
+  dimensionInputs.height.value = "100";
   createShape("box");
   document.querySelectorAll(".tool[data-shape]").forEach((item) => {
     item.classList.toggle("active", item.dataset.shape === "box");
