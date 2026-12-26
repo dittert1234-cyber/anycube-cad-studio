@@ -1,4 +1,4 @@
-# Anycube CAD Studio v1.3.0
+# Anycube CAD Studio v1.4.0
 
 Die bisherige Oberfläche bleibt als Startseite erhalten. Über den Button **OpenCascade CAD-Kern** öffnet sich die neue parametrische CAD-Arbeitsfläche.
 
@@ -8,7 +8,8 @@ Die bisherige Oberfläche bleibt als Startseite erhalten. Über den Button **Ope
 - Parametrische Grundkörper: Quader, Zylinder und Kugel
 - Kantenbearbeitung: Abrundung und Fase an Quader und Zylinder
 - Bis zu 32 frei positionierbare Durchgangsbohrungen als echte Boolesche Operationen
-- ISO-Metrik-Außengewinde M3, M4, M5, M6, M8, M10 und M12 als echte Helix auf Zylindern
+- ISO-Metrik-Außen- und Innengewinde M3, M4, M5, M6, M8, M10 und M12 als echte Helix
+- Durchgangs- und Sacklochbohrungen mit einstellbarer Tiefe
 - Interaktive Three.js-Vorschau mit Orbit-Steuerung
 - STL- und STEP-Export aus dem CAD-Volumenkörper
 - Die bestehende Oberfläche bleibt erhalten
@@ -27,4 +28,4 @@ GitHub Pages kann TSX nicht direkt ausführen. Für die Kernel-Seite ist der Vit
 
 ## Noch nicht Teil des Teststands
 
-Innengewinde, Sacklochgewinde, Wandstärken, Baugruppen, native 3MF-Ausgabe und KI-gestützte Modellierung sind noch nicht freigegeben. Außengewinde sind derzeit auf Zylinder und die aufgeführten Regelgewinde begrenzt. Diese Funktionen werden erst nach eigenen Geometrie- und Exporttests ergänzt.
+Sacklochgewinde, Wandstärken, Baugruppen, native 3MF-Ausgabe und KI-gestützte Modellierung sind noch nicht freigegeben. Außengewinde sind auf Zylinder begrenzt; Innengewinde verlaufen derzeit entlang der Z-Achse. Diese Funktionen werden erst nach eigenen Geometrie- und Exporttests ergänzt.
