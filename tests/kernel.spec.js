@@ -113,7 +113,7 @@ test('Hollow box wall thickness produces a valid printable model and 3MF', async
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: '3MF', exact: true }).click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toMatch(/\\.3mf$/i);
+  expect(download.suggestedFilename()).toMatch(/\.3mf$/i);
   const stream = await download.createReadStream();
   const chunks = [];
   for await (const chunk of stream) chunks.push(Buffer.from(chunk));
