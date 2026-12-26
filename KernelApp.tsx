@@ -25,6 +25,7 @@ export default function App() {
   const [status, setStatus] = useState<CadKernelStatus>('not-initialized');
   const [message, setMessage] = useState('OpenCascade wird geladen …');
   const [busy, setBusy] = useState(false);
+  const [operationError, setOperationError] = useState<string | null>(null);
   const [stl, setStl] = useState<ArrayBuffer | null>(null);
   const [step, setStep] = useState<ArrayBuffer | null>(null);
   const [builtParams, setBuiltParams] = useState<PrimitiveParameters | null>(null);
@@ -144,6 +145,7 @@ export default function App() {
   const create = async () => {
     if (!client.current || status !== 'ready' || busy) return;
     setBusy(true);
+    setOperationError(null);
     setMessage('OpenCascade berechnet den Volumenkörper …');
     try {
       const snapshot = structuredClone(params);
@@ -155,9 +157,12 @@ export default function App() {
         setMessage(result.message);
       } else {
         setMessage(result.message);
+        setOperationError(result.message);
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error));
+      const errorText = error instanceof Error ? error.message : String(error);
+      setMessage(errorText);
+      setOperationError(errorText);
     } finally {
       setBusy(false);
     }
@@ -221,7 +226,7 @@ export default function App() {
       <section className="viewport-panel">
         <div className="viewport-head"><div><b>{names[params.kind]}</b><span> · OpenCascade B-Rep</span></div><span className="unit-tag">{modelOutOfDate ? 'Änderungen noch nicht berechnet' : 'Einheit: mm'}</span></div>
         <div className="viewport" ref={viewportRef}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
-        <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL oder STEP exportierst.' : message}</p></div>
+        <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL oder STEP exportierst.' : message)}</p></div>
       </section>
       <aside className="panel info-panel"><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel</li><li>Abrundung und Fase an geeigneten Kanten</li><li>Bis zu 32 frei positionierte Durchgangsbohrungen</li><li>Automatische Prüfung von Randabständen und Überschneidungen</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL- und STEP-Export</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Bohrungen werden als echte boolesche Volumenoperationen erzeugt.</div><div className="note warning">Gewinde, Wandstärken, 3MF-Export, Baugruppen und KI-Konstruktion folgen in weiteren Ausbaustufen.</div></aside>
     </div>
