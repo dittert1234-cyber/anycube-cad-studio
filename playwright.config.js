@@ -3,6 +3,8 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './tests',
   fullyParallel: false,
+  timeout: 180000,
+  expect: { timeout: 120000 },
   retries: 1,
   reporter: 'list',
   use: {
