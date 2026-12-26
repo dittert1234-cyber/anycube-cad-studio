@@ -1,5 +1,6 @@
 export type PrimitiveKind = 'box' | 'cylinder' | 'sphere';
 export type EdgeTreatment = 'none' | 'fillet' | 'chamfer';
+export type HoleDefinition = { id: string; x: number; y: number; diameter: number };
 export type PrimitiveParameters = {
   kind: PrimitiveKind;
   width: number;
@@ -8,15 +9,13 @@ export type PrimitiveParameters = {
   diameter: number;
   edgeTreatment: EdgeTreatment;
   edgeAmount: number;
-  holeEnabled: boolean;
-  holeDiameter: number;
+  holes: HoleDefinition[];
 };
 export type CadKernelStatus = 'not-initialized' | 'initializing' | 'ready' | 'error';
 export type CadWorkerCommand =
   | { type: 'initialize' }
   | { type: 'create-primitive'; parameters: PrimitiveParameters };
-export type CadWorkerRequest =
-  | ({ id: number } & CadWorkerCommand);
+export type CadWorkerRequest = ({ id: number } & CadWorkerCommand);
 export type CadWorkerResponse =
   | { id: number; type: 'status'; status: CadKernelStatus; message: string }
   | { id: number; type: 'operation-error'; status: 'ready'; message: string }
