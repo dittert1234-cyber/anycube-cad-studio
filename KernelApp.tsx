@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { KernelClient } from './kernelClient';
 import type { CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters, ThreadSize } from './kernelTypes';
 
-const names: Record<PrimitiveKind, string> = { box: 'Quader', cylinder: 'Zylinder', sphere: 'Kugel' };
+const names: Record<PrimitiveKind, string> = { box: 'Quader', cylinder: 'Zylinder', sphere: 'Kugel', extrusion: 'Skizze' };
 const initial: PrimitiveParameters = {
   kind: 'box', width: 40, depth: 30, height: 20, diameter: 30,
-  edgeTreatment: 'none', edgeAmount: 2, holes: [], thread: null, hollow: null,
+  edgeTreatment: 'none', edgeAmount: 2, holes: [], thread: null, hollow: null, sketchPoints: [],
 };
 
 export default function App() {
@@ -135,6 +135,19 @@ export default function App() {
     setParams((current) => ({ ...current, [key]: value }));
   }, []);
 
+  const addSketchPoint = (event: MouseEvent<SVGSVGElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const px = ((event.clientX - rect.left) / rect.width) * 320;
+    const py = ((event.clientY - rect.top) / rect.height) * 320;
+    const x = Math.round(((px - 160) / 3) * 2) / 2;
+    const y = Math.round(((160 - py) / 3) * 2) / 2;
+    if (Math.abs(x) > 50 || Math.abs(y) > 50) return;
+    const last = params.sketchPoints.at(-1);
+    if (last && Math.hypot(last[0] - x, last[1] - y) < 0.25) return;
+    update('sketchPoints', [...params.sketchPoints, [x, y]]);
+  };
+  const sketchSvgPoints = params.sketchPoints.map(([x, y]) => (160 + x * 3) + ',' + (160 - y * 3)).join(' ');
+
   const addHole = () => {
     if (params.holes.length >= 32) { setMessage('Maximal 32 Bohrungen pro Bauteil möglich.'); return; }
     const hole: HoleDefinition = { id: String(nextHoleId.current++), x: holeDraft.x, y: holeDraft.y, diameter: holeDraft.diameter, ...(holeDraft.depth === null ? {} : { depth: holeDraft.depth }) };
@@ -259,7 +272,7 @@ ${aiDescription}`;
     <div className="workspace">
       <aside className="panel">
         <p className="eyebrow">PARAMETRISCHES MODELL</p><h2>Grundkörper</h2>
-        {(Object.keys(names) as PrimitiveKind[]).map((shape) => <button key={shape} className={`tool ${params.kind === shape ? 'active' : ''}`} aria-pressed={params.kind === shape} onClick={() => { if (params.kind !== shape) { update('kind', shape); if (shape !== 'cylinder') update('thread', null); if (shape === 'sphere') update('edgeTreatment', 'none'); setStl(null); setStep(null); setThreeMf(null); setBuiltParams(null); setOperationError(null); setMessage(`${names[shape]} ausgewählt. Bitte Maße prüfen und 3D-Modell berechnen.`); } }}>{names[shape]}</button>)}
+        {(Object.keys(names) as PrimitiveKind[]).map((shape) => <button key={shape} className={`tool ${params.kind === shape ? 'active' : ''}`} aria-pressed={params.kind === shape} onClick={() => { if (params.kind !== shape) { update('kind', shape); if (shape !== 'cylinder') update('thread', null); if (shape === 'sphere' || shape === 'extrusion') update('edgeTreatment', 'none'); if (shape === 'extrusion') update('hollow', null); setStl(null); setStep(null); setThreeMf(null); setBuiltParams(null); setOperationError(null); setMessage(`${names[shape]} ausgewählt. Bitte Maße prüfen und 3D-Modell berechnen.`); } }}>{names[shape]}</button>)}
         {params.kind === 'box' ? <>
           <label className="field-label">Breite X (mm)<input type="number" min="1" max="2000" value={params.width} onChange={(e) => update('width', Number(e.target.value))} /></label>
           <label className="field-label">Tiefe Y (mm)<input type="number" min="1" max="2000" value={params.depth} onChange={(e) => update('depth', Number(e.target.value))} /></label>
