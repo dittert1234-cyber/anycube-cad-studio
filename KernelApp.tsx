@@ -146,6 +146,15 @@ export default function App() {
     if (last && Math.hypot(last[0] - x, last[1] - y) < 0.25) return;
     update('sketchPoints', [...params.sketchPoints, [x, y] as [number, number]]);
   };
+  const updateSketchPoint = (index: number, axis: 0 | 1, value: number) => {
+    if (!Number.isFinite(value) || value < -50 || value > 50) return;
+    update('sketchPoints', params.sketchPoints.map((point, pointIndex) => {
+      if (pointIndex !== index) return point;
+      const next: [number, number] = [...point];
+      next[axis] = value;
+      return next;
+    }));
+  };
   const sketchSvgPoints = params.sketchPoints.map(([x, y]) => (160 + x * 3) + ',' + (160 - y * 3)).join(' ');
 
   const addHole = () => {
@@ -269,7 +278,7 @@ ${aiDescription}`;
 
   return <main className="app-shell">
     <header className="topbar">
-      <a className="brand" href="./" aria-label="Zur bisherigen Anycube-Oberfläche"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · KERNEL 1.7</small></span></a>
+      <a className="brand" href="./" aria-label="Zur bisherigen Anycube-Oberfläche"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · KERNEL 1.8</small></span></a>
       <div className="top-actions"><span className={`status ${status}`}><i />{status === 'ready' ? 'OpenCascade bereit' : status === 'error' ? 'Kernel-Fehler' : 'Initialisierung'}</span><a className="button button-quiet" href="./">Zur bisherigen Oberfläche</a></div>
     </header>
     <div className="workspace">
@@ -301,6 +310,13 @@ ${aiDescription}`;
           </svg>
           <div className="sketch-actions"><button className="tool" disabled={params.sketchPoints.length === 0} onClick={() => update('sketchPoints', params.sketchPoints.slice(0, -1))}>Letzten Punkt entfernen</button><button className="tool" disabled={params.sketchPoints.length === 0} onClick={() => update('sketchPoints', [])}>Skizze leeren</button></div>
           <p className="small-note">{params.sketchPoints.length} Punkte · {params.sketchPoints.length >= 3 ? 'Profil kann extrudiert werden.' : 'Mindestens 3 Punkte erforderlich.'}</p>
+          {params.sketchPoints.length > 0 && <div className="sketch-point-list" aria-label="Skizzenpunkte mit exakten Maßen">
+            {params.sketchPoints.map(([x, y], index) => <div className="sketch-point-row" key={index}>
+              <b>P{index + 1}</b>
+              <label>X <input aria-label={`Punkt ${index + 1} X (mm)`} type="number" min="-50" max="50" step="0.5" value={x} onChange={(e) => updateSketchPoint(index, 0, Number(e.target.value))} /></label>
+              <label>Y <input aria-label={`Punkt ${index + 1} Y (mm)`} type="number" min="-50" max="50" step="0.5" value={y} onChange={(e) => updateSketchPoint(index, 1, Number(e.target.value))} /></label>
+            </div>)}
+          </div>}
         </>}
         <div className="section-rule" /><p className="eyebrow">KANTENBEARBEITUNG</p>
         <label className="field-label">Bearbeitung<select value={params.edgeTreatment} disabled={!canEditEdges} onChange={(e) => update('edgeTreatment', e.target.value as EdgeTreatment)}><option value="none">Keine</option><option value="fillet">Abrundung</option><option value="chamfer">Fase</option></select></label>
