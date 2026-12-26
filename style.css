@@ -111,3 +111,8 @@ textarea { min-height:92px; resize:vertical; font-size:12px; }
 /* v0.8.0: direkte Auswahl von Bohrungen im 3D-Viewport */
 #cadCanvas { cursor: crosshair; touch-action: pan-y; }
 .hole-item.selected { box-shadow: 0 0 0 1px rgba(255,211,78,.18); }
+
+/* v0.9.0: Kantenbearbeitung auf Touch und Desktop */
+#edgePanel { position:relative; z-index:3; }
+#edgePanel input, #edgePanel select, #edgePanel button { touch-action:manipulation; pointer-events:auto; }
+#edgeToolBtn { border-color:#397985; color:#8ce5ef; }

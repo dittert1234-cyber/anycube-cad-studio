@@ -1,9 +1,11 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js";
 import { OrbitControls } from "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/controls/OrbitControls.js";
+import { RoundedBoxGeometry } from "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { LatheGeometry } from "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js";
 import { Brush, Evaluator, SUBTRACTION } from "https://esm.sh/three-bvh-csg@0.0.17?external=three";
 
-// Anycube CAD Studio v0.8.0 – Bohrungen direkt im 3D-Modell auswählen
-console.info('Anycube CAD Studio v0.8.0');
+// Anycube CAD Studio v0.9.0 – Abrundungen und Fasen für alle Grundkörper
+console.info('Anycube CAD Studio v0.9.0');
 const viewport = document.getElementById("viewport");
 const canvas = document.getElementById("cadCanvas");
 const engineStatus = document.getElementById("engineStatus");
@@ -49,6 +51,7 @@ let currentMesh = null;
 let currentShape = "box";
 let holes = [];
 let editingHoleIndex = null;
+let edgeTreatment = { type: "none", amount: 2 };
 // Separate, orange inner-wall sleeves make every bore visible in the 3D view.
 let holeVisuals = [];
 const holeVisualMaterial = new THREE.MeshStandardMaterial({
@@ -209,11 +212,40 @@ function createShape(type) {
   const height = dimensions.height * MM_TO_SCENE;
   let geometry;
 
+  const treatment = edgeTreatment.type;
+  const maxTreatment = Math.max(0, Math.min(width, depth, height) * 0.18);
+  const amount = Math.min(Number(edgeTreatment.amount) * MM_TO_SCENE, maxTreatment);
   if (type === "cylinder") {
     const radius = Math.min(width, depth) / 2;
-    geometry = new THREE.CylinderGeometry(radius, radius, height, 64);
+    if (treatment === "none" || amount <= 0) {
+      geometry = new THREE.CylinderGeometry(radius, radius, height, 96);
+    } else {
+      // Profil mit umlaufender Fase oder gerundeter Kante an beiden Stirnseiten.
+      const points = [];
+      const bevel = Math.min(amount, radius * 0.45, height * 0.2);
+      if (treatment === "chamfer") {
+        points.push(new THREE.Vector2(radius - bevel, 0), new THREE.Vector2(radius, bevel),
+          new THREE.Vector2(radius, height - bevel), new THREE.Vector2(radius - bevel, height));
+      } else {
+        const segments = 8;
+        for (let i = 0; i <= segments; i++) {
+          const a = (Math.PI / 2) * (i / segments);
+          points.push(new THREE.Vector2(radius - bevel + bevel * Math.sin(a), bevel - bevel * Math.cos(a)));
+        }
+        points.push(new THREE.Vector2(radius, height - bevel));
+        for (let i = segments; i >= 0; i--) {
+          const a = (Math.PI / 2) * (i / segments);
+          points.push(new THREE.Vector2(radius - bevel + bevel * Math.sin(a), height - bevel + bevel * Math.cos(a)));
+        }
+      }
+      geometry = new THREE.LatheGeometry(points, 96);
+      geometry.translate(0, -height / 2, 0);
+    }
   } else if (type === "sphere") {
     geometry = new THREE.SphereGeometry(0.5, 48, 32);
+  } else if (treatment !== "none" && amount > 0) {
+    const segments = treatment === "fillet" ? 8 : 1;
+    geometry = new RoundedBoxGeometry(width, height, depth, segments, amount);
   } else {
     geometry = new THREE.BoxGeometry(width, height, depth);
   }
@@ -473,6 +505,57 @@ document.getElementById("clearHolesBtn").addEventListener("click", () => {
     holeStatus.textContent = "Entfernen fehlgeschlagen: " + (error?.message || String(error));
   }
 });
+// Kantenbearbeitung: einheitlich auf alle geeigneten Außenkanten des Grundkörpers.
+const edgeTypeInput = document.getElementById("edgeType");
+const edgeAmountInput = document.getElementById("edgeAmount");
+const edgeStatus = document.getElementById("edgeStatus");
+const applyEdgeBtn = document.getElementById("applyEdgeBtn");
+const clearEdgeBtn = document.getElementById("clearEdgeBtn");
+function applyEdgeTreatment() {
+  const type = edgeTypeInput.value;
+  const amount = Number(edgeAmountInput.value);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    edgeStatus.textContent = "Bitte ein Maß größer als 0 mm eingeben.";
+    return;
+  }
+  if (currentShape === "sphere") {
+    edgeStatus.textContent = "Bei einer Kugel gibt es keine scharfen Außenkanten. Abrundung und Fase sind daher nicht erforderlich. Die gewählte Einstellung bleibt für Quader und Zylinder erhalten.";
+    return;
+  }
+  const dims = readDimensions();
+  if (!dims) return;
+  const limit = Math.min(dims.width, dims.depth, dims.height) * 0.18;
+  if (amount > limit) {
+    edgeStatus.textContent = `Das Maß ist für diese Form zu groß. Bitte höchstens ${limit.toFixed(1)} mm verwenden.`;
+    return;
+  }
+  const previous = { ...edgeTreatment };
+  edgeTreatment = { type, amount };
+  try {
+    createShape(currentShape);
+    edgeStatus.textContent = `${type === "fillet" ? "Abrundung" : "Fase"} von ${amount} mm wurde auf alle geeigneten Außenkanten angewendet.`;
+  } catch (error) {
+    edgeTreatment = previous;
+    createShape(currentShape);
+    edgeStatus.textContent = "Kantenbearbeitung fehlgeschlagen: " + (error?.message || String(error));
+  }
+}
+const edgeToolBtn = document.getElementById("edgeToolBtn");
+edgeToolBtn?.addEventListener("click", () => {
+  document.getElementById("edgePanel").scrollIntoView({ behavior: "smooth", block: "center" });
+  window.setTimeout(() => edgeAmountInput.focus({ preventScroll: true }), 300);
+  edgeStatus.textContent = "Kantenbearbeitung aktiv – Art und Maß auswählen.";
+});
+applyEdgeBtn.addEventListener("click", applyEdgeTreatment);
+clearEdgeBtn.addEventListener("click", () => {
+  edgeTreatment = { type: "none", amount: Number(edgeAmountInput.value) || 2 };
+  createShape(currentShape);
+  edgeStatus.textContent = "Abrundung bzw. Fase wurde entfernt.";
+});
+edgeTypeInput.addEventListener("change", () => {
+  edgeStatus.textContent = edgeTypeInput.value === "fillet" ? "Radius für die Abrundung eingeben." : "Breite der Fase eingeben.";
+});
+
 document.getElementById("promptBtn").addEventListener("click", () => {
   const prompt = document.getElementById("aiPrompt").value.trim();
   const status = document.getElementById("promptStatus");
