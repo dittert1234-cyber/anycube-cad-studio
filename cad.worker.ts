@@ -51,7 +51,15 @@ function validate(p: PrimitiveParameters) {
   if (!Array.isArray(p.holes) || p.holes.length > 32) {
     throw new Error('Es sind maximal 32 Bohrungen pro Bauteil möglich.');
   }
-  const outerRadius = p.diameter / 2;
+  const nominalOuterRadius = p.diameter / 2;
+  const outerRadius = p.thread?.mode === 'external' ? metricThreadConfig(p.thread.size, p.height, true, 0).radius : nominalOuterRadius;
+  if (p.hollow) {
+    const { wallThickness, bottomThickness, openTop } = p.hollow;
+    if (![wallThickness, bottomThickness].every((v) => Number.isFinite(v) && v > 0) || typeof openTop !== 'boolean') throw new Error('Wand- und Bodenstärke müssen positive Maße sein.');
+    if (p.kind === 'box' && (wallThickness * 2 >= p.width || wallThickness * 2 >= p.depth || bottomThickness >= p.height || (!openTop && bottomThickness * 2 >= p.height))) throw new Error('Die Wand- oder Bodenstärke ist für diesen Quader zu groß.');
+    if (p.kind === 'cylinder' && (wallThickness >= outerRadius || bottomThickness >= p.height || (!openTop && bottomThickness * 2 >= p.height))) throw new Error('Die Wand- oder Bodenstärke ist für diesen Zylinder zu groß.');
+    if (p.kind === 'sphere' && wallThickness >= outerRadius) throw new Error('Die Wandstärke ist für diese Kugel zu groß.');
+  }
   if (p.thread) {
     const nominal = Number(p.thread.size.slice(1));
     const pitches: Record<string, number> = { M3: 0.5, M4: 0.7, M5: 0.8, M6: 1, M8: 1.25, M10: 1.5, M12: 1.75 };
@@ -67,6 +75,9 @@ function validate(p: PrimitiveParameters) {
       const x = p.thread.x ?? 0;
       const y = p.thread.y ?? 0;
       if (![depth, x, y].every(Number.isFinite) || depth < pitch * 2 || depth > p.height) throw new Error(`Die Gewindetiefe für ${p.thread.size} muss mindestens ${(pitch * 2).toFixed(2)} mm und höchstens ${p.height} mm betragen.`);
+      if (p.hollow && depth > p.hollow.bottomThickness) throw new Error('Bei einem Hohlkörper darf das Innengewinde nicht tiefer als die Bodenstärke reichen.');
+      if (p.hollow && p.kind === 'box' && (Math.abs(x) + nominal / 2 >= p.width / 2 - p.hollow.wallThickness || Math.abs(y) + nominal / 2 >= p.depth / 2 - p.hollow.wallThickness)) throw new Error('Das Innengewinde muss vollständig innerhalb der Bodenfläche liegen.');
+      if (p.hollow && p.kind === 'cylinder' && Math.hypot(x, y) + nominal / 2 >= outerRadius - p.hollow.wallThickness) throw new Error('Das Innengewinde muss vollständig innerhalb der Bodenfläche liegen.');
       if (p.kind === 'box' && (Math.abs(x) + nominal / 2 >= p.width / 2 || Math.abs(y) + nominal / 2 >= p.depth / 2)) throw new Error('Das Innengewinde liegt zu nah an oder außerhalb der Bauteilkante.');
       if (p.kind === 'cylinder' && Math.hypot(x, y) + nominal / 2 >= outerRadius) throw new Error('Das Innengewinde liegt zu nah am Zylinderrand.');
       for (let i = 0; i < p.holes.length; i++) {
@@ -81,7 +92,10 @@ function validate(p: PrimitiveParameters) {
       throw new Error(`Bohrung ${i + 1}: Bitte gültige Positionen und einen positiven Durchmesser eingeben.`);
     }
     if (hole.depth !== undefined && (p.kind === 'sphere' || !Number.isFinite(hole.depth) || hole.depth <= 0 || hole.depth > p.height)) throw new Error(`Bohrung ${i + 1}: Sacklochtiefe muss größer 0 und höchstens ${p.height} mm sein. Bei Kugeln sind Sacklöcher nicht verfügbar.`);
+    if (hole.depth !== undefined && p.hollow && hole.depth > p.hollow.bottomThickness) throw new Error(`Bohrung ${i + 1}: Ein Sackloch im Hohlkörper darf nicht tiefer als die Bodenstärke sein.`);
     const r = hole.diameter / 2;
+    if (p.hollow && p.kind === 'box' && (Math.abs(hole.x) + r >= p.width / 2 - p.hollow.wallThickness || Math.abs(hole.y) + r >= p.depth / 2 - p.hollow.wallThickness)) throw new Error(`Bohrung ${i + 1} muss vollständig innerhalb der Bodenfläche liegen.`);
+    if (p.hollow && p.kind === 'cylinder' && Math.hypot(hole.x, hole.y) + r >= outerRadius - p.hollow.wallThickness) throw new Error(`Bohrung ${i + 1} muss vollständig innerhalb der Bodenfläche liegen.`);
     if (p.kind === 'box' && (Math.abs(hole.x) + r >= p.width / 2 || Math.abs(hole.y) + r >= p.depth / 2)) {
       throw new Error(`Bohrung ${i + 1} liegt zu nah an oder außerhalb der Bauteilkante.`);
     }
@@ -186,6 +200,21 @@ function buildShape(p: PrimitiveParameters) {
     shape = shape.fuse(helicalThread);
   }
 
+  if (p.hollow) {
+    const { wallThickness, bottomThickness, openTop } = p.hollow;
+    if (p.kind === 'box') {
+      const cavityHeight = openTop ? p.height - bottomThickness + 1 : p.height - bottomThickness * 2;
+      const cavity = makeBaseBox(p.width - wallThickness * 2, p.depth - wallThickness * 2, cavityHeight).translate([wallThickness, wallThickness, bottomThickness]);
+      shape = shape.cut(cavity);
+    } else if (p.kind === 'cylinder') {
+      const cavityHeight = openTop ? p.height - bottomThickness + 1 : p.height - bottomThickness * 2;
+      const cavity = makeCylinder((threadConfig?.radius ?? p.diameter / 2) - wallThickness, cavityHeight, [0, 0, bottomThickness], [0, 0, 1]);
+      shape = shape.cut(cavity);
+    } else {
+      shape = shape.cut(makeSphere(p.diameter / 2 - wallThickness));
+    }
+  }
+
   if (p.thread?.mode === 'internal') {
     const x = p.kind === 'box' ? p.width / 2 + (p.thread.x ?? 0) : (p.thread.x ?? 0);
     const y = p.kind === 'box' ? p.depth / 2 + (p.thread.y ?? 0) : (p.thread.y ?? 0);
@@ -232,9 +261,10 @@ scope.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
     const holeText = p.holes.length === 1 ? '1 Bohrung' : `${p.holes.length} Bohrungen`;
     const blindText = blindCount ? `, davon ${blindCount} Sackloch${blindCount === 1 ? '' : 'bohrungen'}` : '';
     const threadText = p.thread ? `; metrisches ${p.thread.mode === 'external' ? 'Außen' : 'Innen'}gewinde ${p.thread.size} als Helix erzeugt` : '';
+    const hollowText = p.hollow ? `; Hohlkörper mit ${p.hollow.wallThickness} mm Wandstärke${p.kind === 'sphere' ? '' : ` und ${p.hollow.bottomThickness} mm Bodenstärke (${p.hollow.openTop ? 'oben offen' : 'geschlossen'})`}` : '';
     const response: CadWorkerResponse = {
       id: request.id, type: 'primitive-result', status: 'ready',
-      message: `${label} als OpenCascade-Volumenkörper berechnet; ${holeText} berücksichtigt${blindText}${threadText}. STL, STEP und 3MF wurden erzeugt.`,
+      message: `${label} als OpenCascade-Volumenkörper berechnet; ${holeText} berücksichtigt${blindText}${threadText}${hollowText}. STL, STEP und 3MF wurden erzeugt.`,
       stl, step, threeMf,
     };
     scope.postMessage(response, [stl, step, threeMf]);

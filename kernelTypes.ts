@@ -3,6 +3,7 @@ export type EdgeTreatment = 'none' | 'fillet' | 'chamfer';
 export type HoleDefinition = { id: string; x: number; y: number; diameter: number; depth?: number };
 export type ThreadSize = 'M3' | 'M4' | 'M5' | 'M6' | 'M8' | 'M10' | 'M12';
 export type ThreadDefinition = { mode: 'external' | 'internal'; size: ThreadSize; x?: number; y?: number; depth?: number };
+export type HollowDefinition = { wallThickness: number; bottomThickness: number; openTop: boolean };
 export type PrimitiveParameters = {
   kind: PrimitiveKind;
   width: number;
@@ -13,6 +14,7 @@ export type PrimitiveParameters = {
   edgeAmount: number;
   holes: HoleDefinition[];
   thread: ThreadDefinition | null;
+  hollow: HollowDefinition | null;
 };
 export type CadKernelStatus = 'not-initialized' | 'initializing' | 'ready' | 'error';
 export type CadWorkerCommand =

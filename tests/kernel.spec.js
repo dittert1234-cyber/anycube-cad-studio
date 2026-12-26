@@ -97,13 +97,42 @@ test('OpenCascade loads, builds solids, creates positioned holes and exports CAD
   expect(modelXml).toMatch(/<triangle v1="/);
 });
 
+test('Hollow box wall thickness produces a valid printable model and 3MF', async ({ page }) => {
+  test.setTimeout(180000);
+  await page.goto('/kernel.html');
+  await expect(page.locator('.status')).toContainText('OpenCascade bereit', { timeout: 120000 });
+  await page.getByLabel('Breite X (mm)').fill('40');
+  await page.getByLabel('Tiefe Y (mm)').fill('30');
+  await page.getByLabel('Hohlkörper aktivieren').check();
+  await page.getByLabel('Wandstärke (mm)').fill('2');
+  await page.getByLabel('Boden- / Deckelstärke (mm)').fill('3');
+  await page.getByLabel('Öffnung').selectOption('open');
+  await page.getByRole('button', { name: '3D-Modell berechnen' }).click();
+  await expect(page.locator('.message p')).toContainText('Hohlkörper mit 2 mm Wandstärke und 3 mm Bodenstärke (oben offen)', { timeout: 120000 });
+  await expect(page.getByRole('button', { name: '3MF', exact: true })).toBeEnabled();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: '3MF', exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.3mf$/i);
+  const stream = await download.createReadStream();
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const archive = unzipSync(Buffer.concat(chunks));
+  const modelXml = strFromU8(archive['3D/3dmodel.model']);
+  expect(modelXml).toContain('<vertices>');
+  expect(modelXml).toContain('<triangles>');
+  await page.getByLabel('Öffnung').selectOption('closed');
+  await page.getByRole('button', { name: '3D-Modell berechnen' }).click();
+  await expect(page.locator('.message p')).toContainText('Hohlkörper mit 2 mm Wandstärke und 3 mm Bodenstärke (geschlossen)', { timeout: 120000 });
+});
+
 test('ChatGPT CAD JSON can be imported as a real parametric cylinder', async ({ page }) => {
   test.setTimeout(180000);
   await page.goto('/kernel.html');
   await expect(page.locator('.status')).toContainText('OpenCascade bereit', { timeout: 120000 });
   await page.getByLabel('ChatGPT-CAD-JSON').fill(JSON.stringify({
     kind: 'cylinder', width: 40, depth: 30, height: 45, diameter: 24,
-    edgeTreatment: 'none', edgeAmount: 2, holes: [], thread: null
+    edgeTreatment: 'none', edgeAmount: 2, holes: [], thread: null, hollow: null
   }));
   await page.getByRole('button', { name: 'CAD-Auftrag übernehmen' }).click();
   await expect(page.locator('.viewport-head')).toContainText('Zylinder');
