@@ -1,7 +1,7 @@
 {
   "name": "anycube-cad-studio",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -15,7 +15,8 @@
     "three": "^0.180.0",
     "replicad": "1.2.2",
     "replicad-opencascadejs": "1.2.1",
-    "replicad-threads": "^1.2.0"
+    "replicad-threads": "^1.2.0",
+    "fflate": "^0.8.2"
   },
   "devDependencies": {
     "@types/react": "^19.2.0",

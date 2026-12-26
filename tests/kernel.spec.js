@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { strFromU8, unzipSync } from 'fflate';
 
 test('OpenCascade loads, builds solids, creates positioned holes and exports CAD files', async ({ page }) => {
   test.setTimeout(180000);
@@ -11,6 +12,7 @@ test('OpenCascade loads, builds solids, creates positioned holes and exports CAD
   await expect(statusMessage).toContainText('Quader als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
   await expect(page.getByRole('button', { name: 'STL', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'STEP', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '3MF', exact: true })).toBeEnabled();
 
   await page.getByLabel('Breite X (mm)').fill('55');
   await expect(page.getByRole('button', { name: 'STL', exact: true })).toBeDisabled();
@@ -51,6 +53,7 @@ test('OpenCascade loads, builds solids, creates positioned holes and exports CAD
   await page.getByRole('button', { name: 'Zylinder', exact: true }).click();
   await expect(page.locator('.empty-overlay')).toBeVisible();
   await expect(page.getByRole('button', { name: 'STL', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '3MF', exact: true })).toBeDisabled();
   await expect(page.locator('.viewport-head')).toContainText('Zylinder');
   await buildButton.click();
   await expect(statusMessage).toContainText('Zylinder als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
@@ -77,11 +80,22 @@ test('OpenCascade loads, builds solids, creates positioned holes and exports CAD
   await expect(statusMessage).toContainText('Kugel als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
 
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'STEP', exact: true }).click();
+  await page.getByRole('button', { name: '3MF', exact: true }).click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toMatch(/\.step$/i);
+  expect(download.suggestedFilename()).toMatch(/\.3mf$/i);
+  const stream = await download.createReadStream();
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  const archive = unzipSync(Buffer.concat(chunks));
+  expect(archive['[Content_Types].xml']).toBeTruthy();
+  expect(archive['_rels/.rels']).toBeTruthy();
+  expect(archive['3D/3dmodel.model']).toBeTruthy();
+  const modelXml = strFromU8(archive['3D/3dmodel.model']);
+  expect(modelXml).toContain('unit="millimeter"');
+  expect(modelXml).toContain('<vertices>');
+  expect(modelXml).toContain('<triangles>');
+  expect(modelXml).toMatch(/<triangle v1="/);
 });
-
 
 test('ChatGPT CAD JSON can be imported as a real parametric cylinder', async ({ page }) => {
   test.setTimeout(180000);
