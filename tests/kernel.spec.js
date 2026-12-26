@@ -22,10 +22,15 @@ test('OpenCascade loads, builds solids and exports CAD files', async ({ page }) 
   await buildButton.click();
   await expect(statusMessage).toContainText('Quader als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
 
+  await page.locator('select').first().selectOption('chamfer');
+  await buildButton.click();
+  await expect(statusMessage).toContainText('Quader als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
+
   await page.getByLabel('Zentrale Durchgangsbohrung').check();
   await buildButton.click();
   await expect(statusMessage).toContainText('Quader als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
 
+  await page.locator('select').first().selectOption('none');
   await page.getByRole('button', { name: 'Zylinder', exact: true }).click();
   await buildButton.click();
   await expect(statusMessage).toContainText('Zylinder als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
