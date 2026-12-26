@@ -3,6 +3,7 @@
 import opencascade from 'replicad-opencascadejs';
 import wasmUrl from 'replicad-opencascadejs/wasm?url';
 import { setOC, makeBaseBox, makeCylinder, makeSphere } from 'replicad';
+// @ts-ignore replicad-threads ships its runtime bundle without TypeScript declarations.
 import { makeThread, metricThreadConfig } from 'replicad-threads';
 import type { CadWorkerRequest, CadWorkerResponse, PrimitiveParameters } from './kernelTypes';
 
