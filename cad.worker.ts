@@ -2,7 +2,7 @@
 // @ts-ignore Replicad runtime file is resolved by Vite from node_modules.
 import opencascade from 'replicad-opencascadejs';
 import wasmUrl from 'replicad-opencascadejs/wasm?url';
-import { setOC, makeBaseBox, makeCylinder, makeSphere } from 'replicad';
+import { setOC, makeBaseBox, makeCylinder, makeSphere, draw } from 'replicad';
 // @ts-ignore replicad-threads ships its runtime bundle without TypeScript declarations.
 import { makeThread, metricThreadConfig } from 'replicad-threads';
 import { strToU8, zipSync } from 'fflate';
@@ -27,6 +27,64 @@ async function initializeKernel() {
   await initPromise;
 }
 
+function pointInPolygon(point: [number, number], polygon: [number, number][]) {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [xi, yi] = polygon[i];
+    const [xj, yj] = polygon[j];
+    const crosses = (yi > point[1]) !== (yj > point[1]) &&
+      point[0] < ((xj - xi) * (point[1] - yi)) / (yj - yi) + xi;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+function distanceToSegment(point: [number, number], a: [number, number], b: [number, number]) {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared === 0) return Math.hypot(point[0] - a[0], point[1] - a[1]);
+  const t = Math.max(0, Math.min(1, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / lengthSquared));
+  return Math.hypot(point[0] - (a[0] + t * dx), point[1] - (a[1] + t * dy));
+}
+
+function segmentsIntersect(a: [number, number], b: [number, number], c: [number, number], d: [number, number]) {
+  const orient = (p: [number, number], q: [number, number], r: [number, number]) =>
+    (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const o1 = orient(a, b, c);
+  const o2 = orient(a, b, d);
+  const o3 = orient(c, d, a);
+  const o4 = orient(c, d, b);
+  return ((o1 > 1e-8 && o2 < -1e-8) || (o1 < -1e-8 && o2 > 1e-8)) &&
+    ((o3 > 1e-8 && o4 < -1e-8) || (o3 < -1e-8 && o4 > 1e-8));
+}
+
+function validateSketch(points: [number, number][]) {
+  if (!Array.isArray(points) || points.length < 3 || points.length > 80) throw new Error('Eine Skizze benötigt mindestens 3 und höchstens 80 Punkte.');
+  if (points.some((point) => !Array.isArray(point) || point.length !== 2 || !point.every((v) => Number.isFinite(v) && Math.abs(v) <= 50))) throw new Error('Skizzenpunkte müssen gültige X/Y-Werte zwischen -50 und +50 mm enthalten.');
+  for (let i = 0; i < points.length; i++) {
+    const next = points[(i + 1) % points.length];
+    if (Math.hypot(points[i][0] - next[0], points[i][1] - next[1]) < 0.25) throw new Error('Zwei aufeinanderfolgende Skizzenpunkte liegen zu dicht beieinander.');
+  }
+  let twiceArea = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    twiceArea += a[0] * b[1] - b[0] * a[1];
+  }
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    for (let j = i + 1; j < points.length; j++) {
+      if (j === i || j === (i + 1) % points.length || i === (j + 1) % points.length) continue;
+      const c = points[j];
+      const d = points[(j + 1) % points.length];
+      if (segmentsIntersect(a, b, c, d)) throw new Error('Die Skizze schneidet sich selbst. Bitte eine einfache geschlossene Kontur zeichnen.');
+    }
+  }
+  if (Math.abs(twiceArea) < 0.5) throw new Error('Die Skizzenfläche ist zu klein oder hat keine Fläche.');
+}
+
 function validate(p: PrimitiveParameters) {
   const values = [p.width, p.depth, p.height, p.diameter, p.edgeAmount];
   if (values.some((value) => !Number.isFinite(value) || value <= 0)) {
@@ -38,13 +96,20 @@ function validate(p: PrimitiveParameters) {
   if (p.kind === 'cylinder' && (p.diameter > 2000 || p.height > 2000)) {
     throw new Error('Durchmesser und Höhe dürfen maximal 2000 mm betragen.');
   }
+  if (p.kind === 'extrusion') {
+    validateSketch(p.sketchPoints);
+    if (p.height > 2000) throw new Error('Die Extrusionshöhe darf maximal 2000 mm betragen.');
+    if (p.edgeTreatment !== 'none') throw new Error('Kantenbearbeitung für Skizzen-Extrusionen folgt in einer späteren Ausbaustufe.');
+    if (p.thread) throw new Error('Gewinde auf Skizzen-Extrusionen sind noch nicht verfügbar.');
+    if (p.hollow) throw new Error('Hohlkörper aus Skizzen-Extrusionen folgen in einer späteren Ausbaustufe.');
+  }
   if (p.kind === 'sphere' && p.diameter > 2000) {
     throw new Error('Der Kugeldurchmesser darf maximal 2000 mm betragen.');
   }
-  if (p.edgeTreatment !== 'none' && p.kind === 'sphere') {
-    throw new Error('Eine Kugel besitzt keine scharfen Außenkanten für Abrundung oder Fase.');
+  if (p.edgeTreatment !== 'none' && (p.kind === 'sphere' || p.kind === 'extrusion')) {
+    throw new Error('Eine Kugel oder Skizzen-Extrusion besitzt in dieser Ausbaustufe keine auswählbaren Außenkanten für Abrundung oder Fase.');
   }
-  const smallest = p.kind === 'box' ? Math.min(p.width, p.depth, p.height) : Math.min(p.diameter, p.height);
+  const smallest = p.kind === 'box' ? Math.min(p.width, p.depth, p.height) : p.kind === 'extrusion' ? p.height : Math.min(p.diameter, p.height);
   if (p.edgeTreatment !== 'none' && p.edgeAmount >= smallest / 2) {
     throw new Error('Abrundung/Fase ist zu groß. Wähle weniger als die Hälfte des kleinsten Maßes.');
   }
@@ -101,6 +166,10 @@ function validate(p: PrimitiveParameters) {
     }
     if (p.kind === 'cylinder' && Math.hypot(hole.x, hole.y) + r >= outerRadius) {
       throw new Error(`Bohrung ${i + 1} liegt zu nah am Rand des Zylinders.`);
+    }
+    if (p.kind === 'extrusion') {
+      const points = p.sketchPoints;
+      if (!pointInPolygon([hole.x, hole.y], points) || points.some((point, index) => distanceToSegment([hole.x, hole.y], point, points[(index + 1) % points.length]) < r)) throw new Error(`Bohrung ${i + 1} liegt außerhalb der Skizzenfläche oder zu nah an deren Rand.`);
     }
     if (p.kind === 'sphere' && Math.hypot(hole.x, hole.y) + r >= outerRadius) {
       throw new Error(`Bohrung ${i + 1} liegt außerhalb der möglichen Durchgangsfläche der Kugel.`);
@@ -190,7 +259,14 @@ function buildShape(p: PrimitiveParameters) {
     ? makeBaseBox(p.width, p.depth, p.height)
     : p.kind === 'cylinder'
       ? makeCylinder(threadConfig?.radius ?? p.diameter / 2, p.height)
-      : makeSphere(p.diameter / 2);
+      : p.kind === 'sphere'
+        ? makeSphere(p.diameter / 2)
+        : (() => {
+        const pen = draw(p.sketchPoints[0]);
+        for (const point of p.sketchPoints.slice(1)) pen.lineTo(point);
+        const profile = pen.close().sketchOnPlane('XY') as any;
+        return profile.extrude(p.height);
+      })();
 
   if (p.edgeTreatment === 'fillet') shape = shape.fillet(p.edgeAmount);
   if (p.edgeTreatment === 'chamfer') shape = shape.chamfer(p.edgeAmount);
@@ -256,7 +332,7 @@ scope.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
     const stl = await shape.blobSTL({ binary: true, tolerance: 0.08, angularTolerance: 0.08 }).arrayBuffer();
     const step = await shape.blobSTEP().arrayBuffer();
     const threeMf = create3MF(stl);
-    const label = p.kind === 'box' ? 'Quader' : p.kind === 'cylinder' ? 'Zylinder' : 'Kugel';
+    const label = p.kind === 'box' ? 'Quader' : p.kind === 'cylinder' ? 'Zylinder' : p.kind === 'sphere' ? 'Kugel' : 'Skizzen-Extrusion';
     const blindCount = p.holes.filter((hole) => hole.depth !== undefined).length;
     const holeText = p.holes.length === 1 ? '1 Bohrung' : `${p.holes.length} Bohrungen`;
     const blindText = blindCount ? `, davon ${blindCount} Sackloch${blindCount === 1 ? '' : 'bohrungen'}` : '';

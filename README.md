@@ -1,11 +1,12 @@
-# Anycube CAD Studio v1.6.0
+# Anycube CAD Studio v1.7.0
 
 Die bisherige Oberfläche bleibt als Startseite erhalten. Über den Button **OpenCascade CAD-Kern** öffnet sich die neue parametrische CAD-Arbeitsfläche.
 
 ## Aktueller Umfang des CAD-Kerns
 
 - OpenCascade WebAssembly mit Replicad im Web Worker
-- Parametrische Grundkörper: Quader, Zylinder und Kugel
+- Parametrische Grundkörper: Quader, Zylinder, Kugel und frei gezeichnete 2D-Skizzen
+- Geschlossene XY-Profile mit echter Replicad/OpenCascade-Extrusion und einstellbarer Extrusionshöhe
 - Kantenbearbeitung: Abrundung und Fase an Quader und Zylinder
 - Bis zu 32 frei positionierbare Durchgangsbohrungen als echte Boolesche Operationen
 - ISO-Metrik-Außen- und Innengewinde M3, M4, M5, M6, M8, M10 und M12 als echte Helix
@@ -29,4 +30,4 @@ GitHub Pages kann TSX nicht direkt ausführen. Für die Kernel-Seite ist der Vit
 
 ## Noch nicht Teil des Teststands
 
-Sacklochgewinde, Baugruppen und weiterführende KI-gestützte Modellierung sind noch nicht freigegeben. Außengewinde sind auf Zylinder begrenzt; Innengewinde verlaufen derzeit entlang der Z-Achse. Diese Funktionen werden erst nach eigenen Geometrie- und Exporttests ergänzt.
+Sacklochgewinde, Baugruppen, Mehrfachprofile und weiterführende KI-gestützte Modellierung sind noch nicht freigegeben. Skizzen-Extrusionen unterstützen derzeit einfache geschlossene Konturen mit bis zu 80 Punkten; Kantenbearbeitung und Hohlkörper auf Extrusionen folgen später. Außengewinde sind auf Zylinder begrenzt; Innengewinde verlaufen derzeit entlang der Z-Achse. Diese Funktionen werden erst nach eigenen Geometrie- und Exporttests ergänzt.
