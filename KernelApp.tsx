@@ -141,8 +141,8 @@ export default function App() {
     const py = ((event.clientY - rect.top) / rect.height) * 320;
     const x = Math.round(((px - 160) / 3) * 2) / 2;
     const y = Math.round(((160 - py) / 3) * 2) / 2;
-    if (Math.abs(x) > 50 || Math.abs(y) > 50) return;
-    const last = params.sketchPoints.at(-1);
+    if (Math.abs(x) > 50 || Math.abs(y) > 50 || params.sketchPoints.length >= 80) return;
+    const last = params.sketchPoints[params.sketchPoints.length - 1];
     if (last && Math.hypot(last[0] - x, last[1] - y) < 0.25) return;
     update('sketchPoints', [...params.sketchPoints, [x, y]]);
   };
