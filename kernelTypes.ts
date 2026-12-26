@@ -12,7 +12,7 @@ export type PrimitiveParameters = {
   holeDiameter: number;
 };
 export type CadKernelStatus = 'not-initialized' | 'initializing' | 'ready' | 'error';
-export type CadWorkerRequest =
+export type CadWorkerCommand =\n  | { type: 'initialize' }\n  | { type: 'create-primitive'; parameters: PrimitiveParameters };\nexport type CadWorkerRequest =
   | { id: number; type: 'initialize' }
   | { id: number; type: 'create-primitive'; parameters: PrimitiveParameters };
 export type CadWorkerResponse =
