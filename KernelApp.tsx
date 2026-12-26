@@ -281,7 +281,7 @@ ${aiDescription}`;
 
   return <main className="app-shell">
     <header className="topbar">
-      <a className="brand" href="./" aria-label="Zur bisherigen Anycube-Oberfläche"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · KERNEL 1.8</small></span></a>
+      <a className="brand" href="./" aria-label="Zur bisherigen Anycube-Oberfläche"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · KERNEL 1.9</small></span></a>
       <div className="top-actions"><span className={`status ${status}`}><i />{status === 'ready' ? 'OpenCascade bereit' : status === 'error' ? 'Kernel-Fehler' : 'Initialisierung'}</span><a className="button button-quiet" href="./">Zur bisherigen Oberfläche</a></div>
     </header>
     <div className="workspace">
@@ -321,7 +321,7 @@ ${aiDescription}`;
             </div>)}
           </div>}
         </>}
-        <div className="section-rule" /><p className="eyebrow">MEHRKÖRPER · BOOLesche OPERATIONEN</p>
+        <div className="section-rule" /><p className="eyebrow">MEHRKÖRPER · BOOLESCHE OPERATIONEN</p>
         <label className="check-row"><input type="checkbox" checked={params.booleanOperation !== null} onChange={(e) => update('booleanOperation', e.target.checked ? { operation: 'subtract', kind: 'cylinder', width: 10, depth: 10, height: 25, diameter: 10, x: 0, y: 0, z: 0 } : null)} /> Zweiten Körper verwenden</label>
         {params.booleanOperation && <>
           <label className="field-label">Boolesche Operation<select aria-label="Boolesche Operation" value={params.booleanOperation.operation} onChange={(e) => update('booleanOperation', { ...params.booleanOperation!, operation: e.target.value as BooleanDefinition['operation'] })}><option value="union">Vereinigung – Körper verbinden</option><option value="subtract">Differenz – zweiten Körper abziehen</option><option value="intersect">Schnittmenge – gemeinsame Fläche</option></select></label>
