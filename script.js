@@ -104,11 +104,22 @@ function applyStoredHoles() {
     target.position.copy(currentMesh.position);
     target.updateMatrixWorld(true);
 
+    // Evaluator liefert einen Brush zurück. Geometrie UND Transform des
+    // Ergebnisses müssen auf das sichtbare Mesh übernommen werden.
     const result = csgEvaluator.evaluate(target, cutter, SUBTRACTION);
-    currentMesh.geometry.dispose();
+    result.updateMatrixWorld(true);
+
+    const previousGeometry = currentMesh.geometry;
     currentMesh.geometry = result.geometry;
+    currentMesh.position.copy(result.position);
+    currentMesh.quaternion.copy(result.quaternion);
+    currentMesh.scale.copy(result.scale);
+    currentMesh.geometry.computeVertexNormals();
+
+    previousGeometry.dispose();
     cutterGeometry.dispose();
     cutter.material.dispose();
+    result.material?.dispose();
   }
 }
 
@@ -247,8 +258,15 @@ document.getElementById("addHoleBtn").addEventListener("click", () => {
   }
 
   holes.push({ diameter, x, z, type, depth: type === "blind" ? depth : dimensions.height });
-  createShape("box");
-  holeStatus.textContent = "Bohrung hinzugefügt. Insgesamt: " + holes.length;
+  try {
+    createShape("box");
+    holeStatus.textContent = "Bohrung erzeugt. Insgesamt: " + holes.length;
+  } catch (error) {
+    holes.pop();
+    console.error("Bohrungsberechnung fehlgeschlagen:", error);
+    createShape("box");
+    holeStatus.textContent = "Bohrung konnte nicht berechnet werden. Bitte Seite neu laden und erneut versuchen.";
+  }
 });
 
 document.getElementById("clearHolesBtn").addEventListener("click", () => {
