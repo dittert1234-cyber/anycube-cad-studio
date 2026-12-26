@@ -264,7 +264,8 @@ function buildShape(p: PrimitiveParameters) {
         : (() => {
         const pen = draw(p.sketchPoints[0]);
         for (const point of p.sketchPoints.slice(1)) pen.lineTo(point);
-        return pen.close().sketchOnPlane('XY').extrude(p.height);
+        const profile = pen.close().sketchOnPlane('XY') as any;
+        return profile.extrude(p.height);
       })();
 
   if (p.edgeTreatment === 'fillet') shape = shape.fillet(p.edgeAmount);
