@@ -286,12 +286,16 @@ ${aiDescription}`;
       const validSketch = Array.isArray(parsed.sketchPoints) &&
         parsed.sketchPoints.every((point) => Array.isArray(point) && point.length === 2 && point.every(finite)) &&
         (parsed.kind !== 'extrusion' || parsed.sketchPoints.length >= 3);
-      const validBoolean = parsed.booleanOperation === null ||
-        (parsed.booleanOperation && ['union','subtract','intersect'].includes(parsed.booleanOperation.operation) &&
-          ['box','cylinder','sphere'].includes(parsed.booleanOperation.kind) &&
-          [parsed.booleanOperation.width, parsed.booleanOperation.depth, parsed.booleanOperation.height,
-            parsed.booleanOperation.diameter].every(positive) &&
-          [parsed.booleanOperation.x, parsed.booleanOperation.y, parsed.booleanOperation.z].every(finite));
+      const booleanBody = parsed.booleanOperation;
+      const validBooleanDimensions = booleanBody && (
+        (booleanBody.kind === 'box' && positive(booleanBody.width) && positive(booleanBody.depth) && positive(booleanBody.height)) ||
+        (booleanBody.kind === 'cylinder' && positive(booleanBody.diameter) && positive(booleanBody.height)) ||
+        (booleanBody.kind === 'sphere' && positive(booleanBody.diameter))
+      );
+      const validBoolean = booleanBody === null ||
+        (booleanBody && ['union','subtract','intersect'].includes(booleanBody.operation) &&
+          ['box','cylinder','sphere'].includes(booleanBody.kind) && validBooleanDimensions &&
+          [booleanBody.x, booleanBody.y, booleanBody.z].every(finite));
       if (!['box', 'cylinder', 'sphere', 'extrusion'].includes(parsed.kind) ||
           !['none', 'fillet', 'chamfer'].includes(parsed.edgeTreatment) ||
           !validBaseDimensions || !validEdges || !validHoles || !validThread ||
