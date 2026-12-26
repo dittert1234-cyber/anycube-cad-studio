@@ -201,7 +201,7 @@ export default function App() {
 
   return <main className="app-shell">
     <header className="topbar">
-      <a className="brand" href="./" aria-label="Zur bisherigen Anycube-Oberfläche"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · KERNEL 1.3</small></span></a>
+      <a className="brand" href="./" aria-label="Zur bisherigen Anycube-Oberfläche"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · KERNEL 1.4</small></span></a>
       <div className="top-actions"><span className={`status ${status}`}><i />{status === 'ready' ? 'OpenCascade bereit' : status === 'error' ? 'Kernel-Fehler' : 'Initialisierung'}</span><a className="button button-quiet" href="./">Zur bisherigen Oberfläche</a></div>
     </header>
     <div className="workspace">
@@ -221,7 +221,7 @@ export default function App() {
         {params.edgeTreatment !== 'none' && <label className="field-label">Radius / Fasenmaß (mm)<input type="number" min="0.1" step="0.1" value={params.edgeAmount} onChange={(e) => update('edgeAmount', Number(e.target.value))} /></label>}
         {!canEditEdges && <p className="small-note">Eine Kugel hat keine scharfen Kanten zum Abrunden oder Anfasen.</p>}
         <div className="section-rule" /><p className="eyebrow">METRISCHE GEWINDE · NEU</p>
-        <p className="small-note">Erzeugt ein echtes, schraubenförmiges ISO-Metrik-Außengewinde als 3D-Volumengeometrie. In dieser Ausbaustufe auf Zylindern.</p>
+        <p className="small-note">Erzeugt echte schraubenförmige ISO-Metrik-Außen- und Innengewinde als 3D-Volumengeometrie. Außengewinde auf Zylindern, Innengewinde in Quadern und Zylindern.</p>
         <label className="field-label">Gewindeart<select value={threadMode} onChange={(e) => setThreadMode(e.target.value as 'external' | 'internal')}><option value="external">Außengewinde</option><option value="internal">Innengewinde</option></select></label>
         <label className="field-label">Gewindegröße<select value={threadSize} onChange={(e) => setThreadSize(e.target.value as ThreadSize)}>{(['M3','M4','M5','M6','M8','M10','M12'] as ThreadSize[]).map((size) => <option key={size} value={size}>{size} · Regelgewinde</option>)}</select></label>
         {threadMode === 'internal' && <div className="hole-draft">
@@ -233,7 +233,7 @@ export default function App() {
         {params.thread && <p className="small-note">Aktiv: {params.thread.mode === 'external' ? 'Außengewinde' : 'Innengewinde'} {params.thread.size}{params.thread.mode === 'internal' ? ` · Tiefe ${params.thread.depth} mm` : ''}.</p>}
         <button className="tool" disabled={!params.thread} onClick={() => update('thread', null)}>Gewinde entfernen</button>
         <div className="section-rule" /><p className="eyebrow">BOHRUNGEN · NEU</p>
-        <p className="small-note">Jede Bohrung verläuft parallel zur Z-Achse durch das Bauteil. X/Y werden von der Bauteilmitte aus gemessen.</p>
+        <p className="small-note">Bohrungen verlaufen parallel zur Z-Achse. X/Y werden von der Bauteilmitte aus gemessen. Eine leere Tiefe erzeugt eine Durchgangsbohrung; ein Zahlenwert erzeugt ein Sackloch von der Unterseite.</p>
         <div className="hole-draft">
           <label className="field-label">Position X (mm)<input type="number" step="0.5" value={holeDraft.x} onChange={(e) => setHoleDraft((v) => ({ ...v, x: Number(e.target.value) }))} /></label>
           <label className="field-label">Position Y (mm)<input type="number" step="0.5" value={holeDraft.y} onChange={(e) => setHoleDraft((v) => ({ ...v, y: Number(e.target.value) }))} /></label>
