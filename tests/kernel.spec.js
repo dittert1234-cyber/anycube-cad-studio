@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { strFromU8, unzipSync } from 'fflate';
 
 test('OpenCascade loads, builds solids, creates positioned holes and exports CAD files', async ({ page }) => {
   test.setTimeout(180000);
@@ -11,6 +12,7 @@ test('OpenCascade loads, builds solids, creates positioned holes and exports CAD
   await expect(statusMessage).toContainText('Quader als OpenCascade-Volumenkörper berechnet', { timeout: 120000 });
   await expect(page.getByRole('button', { name: 'STL', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'STEP', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '3MF', exact: true })).toBeEnabled();
 
   await page.getByLabel('Breite X (mm)').fill('55');
   await expect(page.getByRole('button', { name: 'STL', exact: true })).toBeDisabled();
