@@ -119,7 +119,7 @@ export default function App() {
     controlsRef.current.update();
   }, [stl]);
 
-  const update = useCallback(<K extends keyof PrimitiveParameters>(key: K, value: PrimitiveParameters[K]) => {
+  const update = useCallback(<K extends keyof PrimitiveParameters,>(key: K, value: PrimitiveParameters[K]) => {
     setParams((current) => ({ ...current, [key]: value }));
   }, []);
 
@@ -164,7 +164,7 @@ export default function App() {
     <div className="workspace">
       <aside className="panel">
         <p className="eyebrow">PARAMETRISCHES MODELL</p><h2>Grundkörper</h2>
-        {(Object.keys(names) as PrimitiveKind[]).map((shape) => <button key={shape} className={`tool ${params.kind === shape ? 'active' : ''}`} onClick={() => update('kind', shape)}>{names[shape]}</button>)}
+        {(Object.keys(names) as PrimitiveKind[]).map((shape) => <button key={shape} className={`tool ${params.kind === shape ? 'active' : ''}`} onClick={() => { update('kind', shape); if (shape === 'sphere') update('edgeTreatment', 'none'); }}>{names[shape]}</button>)}
         {params.kind === 'box' ? <>
           <label className="field-label">Breite X (mm)<input type="number" min="1" max="2000" value={params.width} onChange={(e) => update('width', Number(e.target.value))} /></label>
           <label className="field-label">Tiefe Y (mm)<input type="number" min="1" max="2000" value={params.depth} onChange={(e) => update('depth', Number(e.target.value))} /></label>
