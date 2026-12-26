@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Anycube CAD Studio – browserbasiertes CAD-Projekt">
+  <title>Anycube CAD Studio</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Anycube CAD Studio Startseite">
+      <span class="brand-mark">A</span>
+      <span>ANYCUBE <small>CAD STUDIO</small></span>
+    </a>
+    <div class="top-actions">
+      <span class="status"><i></i> Lokaler Arbeitsbereich</span>
+      <button class="button button-quiet" id="newProjectBtn">Neues Projekt</button>
+      <button class="button button-primary" id="exportBtn">Export vorbereiten</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar">
+      <div class="panel-heading">
+        <span>WERKZEUGE</span>
+        <span class="muted">V 0.1</span>
+      </div>
+      <section class="tool-group">
+        <h2>Grundkörper</h2>
+        <button class="tool active" data-shape="box"><span class="tool-icon">▰</span> Quader</button>
+        <button class="tool" data-shape="cylinder"><span class="tool-icon">◉</span> Zylinder</button>
+        <button class="tool" data-shape="sphere"><span class="tool-icon">●</span> Kugel</button>
+      </section>
+      <section class="tool-group">
+        <h2>Modellieren</h2>
+        <button class="tool" disabled title="Wird in einer späteren Version ergänzt">＋ Bohrung <em>geplant</em></button>
+        <button class="tool" disabled title="Wird in einer späteren Version ergänzt">▱ Abrundung <em>geplant</em></button>
+        <button class="tool" disabled title="Wird in einer späteren Version ergänzt">⌗ Gewinde <em>geplant</em></button>
+      </section>
+      <section class="tool-group">
+        <h2>Projekt</h2>
+        <button class="tool" id="resetViewBtn">↺ Ansicht zurücksetzen</button>
+      </section>
+      <div class="sidebar-foot">
+        <strong>Entwicklungsstand</strong>
+        <p>Grundgerüst. Die echte parametrische CAD-Engine und 3D-Modellierung werden als nächste Schritte integriert.</p>
+      </div>
+    </aside>
+
+    <section class="canvas-area">
+      <div class="canvas-toolbar">
+        <div><strong id="projectName">Unbenanntes Projekt</strong><span class="muted"> · 3D-Arbeitsbereich</span></div>
+        <div class="view-controls">
+          <button class="view-button selected">3D</button>
+          <button class="view-button" disabled title="Kommt später">2D</button>
+          <button class="view-button" disabled title="Kommt später">Skizze</button>
+        </div>
+      </div>
+      <div class="viewport" id="viewport">
+        <div class="axis axis-x">X</div><div class="axis axis-y">Y</div><div class="axis axis-z">Z</div>
+        <div class="placeholder-model" id="modelPreview" aria-label="Platzhalter für das 3D-Modell">
+          <div class="cube-face cube-front"></div>
+          <div class="cube-face cube-top"></div>
+          <div class="cube-face cube-side"></div>
+        </div>
+        <div class="viewport-label">3D-VORSCHAU · DEMO-PLATZHALTER</div>
+        <div class="hint">Die 3D-Engine wird im nächsten Entwicklungsschritt eingebunden.</div>
+      </div>
+      <footer class="canvas-footer">
+        <span id="selectionText">Kein Objekt ausgewählt</span>
+        <span>Einheiten: mm</span>
+        <span>Anycube CAD Studio · Prototyp</span>
+      </footer>
+    </section>
+
+    <aside class="properties">
+      <div class="panel-heading">EIGENSCHAFTEN</div>
+      <div class="property-card">
+        <h2>Projektinformationen</h2>
+        <label for="projectInput">Projektname</label>
+        <input id="projectInput" type="text" value="Unbenanntes Projekt">
+        <label for="unitSelect">Maßeinheit</label>
+        <select id="unitSelect"><option>Millimeter (mm)</option><option disabled>Zentimeter (cm) – später</option></select>
+      </div>
+      <div class="property-card">
+        <h2>Objektparameter</h2>
+        <p class="muted small">Wähle links einen Grundkörper aus. Parameter und echte Geometrie folgen mit der CAD-Engine.</p>
+        <div class="parameter-row"><span>Objekttyp</span><strong id="objectType">Quader</strong></div>
+        <div class="parameter-row"><span>Status</span><strong class="status-text">Demo</strong></div>
+      </div>
+      <div class="property-card">
+        <h2>KI-Assistent</h2>
+        <p class="muted small">Hier entsteht die ChatGPT-gestützte Konstruktion per Texteingabe – zunächst ohne kostenpflichtige API.</p>
+        <textarea id="aiPrompt" placeholder="Beschreibe dein Bauteil, z. B. einen Quader 80 × 50 × 20 mm mit vier Bohrungen …"></textarea>
+        <button class="button button-primary full" id="promptBtn">Anforderung übernehmen</button>
+        <p class="muted tiny" id="promptStatus" aria-live="polite"></p>
+      </div>
+    </aside>
+  </main>
+  <script src="script.js"></script>
+</body>
+</html>
