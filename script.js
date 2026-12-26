@@ -2,8 +2,8 @@ import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.m
 import { OrbitControls } from "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/controls/OrbitControls.js";
 import { Brush, Evaluator, SUBTRACTION } from "https://esm.sh/three-bvh-csg@0.0.17?external=three";
 
-// Anycube CAD Studio v0.7.2 – farblich hervorgehobene Bohrungen
-console.info('Anycube CAD Studio v0.7.2');
+// Anycube CAD Studio v0.7.3 – Bohrungswerkzeug aktiviert
+console.info('Anycube CAD Studio v0.7.3');
 const viewport = document.getElementById("viewport");
 const canvas = document.getElementById("cadCanvas");
 const engineStatus = document.getElementById("engineStatus");
@@ -283,6 +283,21 @@ document.getElementById("newProjectBtn").addEventListener("click", () => {
 const holeTypeInput = document.getElementById("holeType");
 const blindDepthWrap = document.getElementById("blindDepthWrap");
 const holeStatus = document.getElementById("holeStatus");
+
+// Das Werkzeug in der linken Modellieren-Leiste springt direkt zum Bohrungseditor.
+const holeToolBtn = document.getElementById("holeToolBtn");
+const holePanel = document.getElementById("holePanel");
+if (holeToolBtn && holePanel) {
+  holeToolBtn.addEventListener("click", () => {
+    holePanel.scrollIntoView({ behavior: "smooth", block: "center" });
+    window.setTimeout(() => {
+      const diameterInput = document.getElementById("holeDiameter");
+      diameterInput?.focus({ preventScroll: true });
+    }, 350);
+    holeStatus.textContent = "Bohrungswerkzeug aktiv – Maße eingeben und Bohrung erzeugen.";
+  });
+}
+
 
 holeTypeInput.addEventListener("change", () => {
   blindDepthWrap.hidden = holeTypeInput.value !== "blind";

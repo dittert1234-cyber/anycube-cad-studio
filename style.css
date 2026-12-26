@@ -103,3 +103,7 @@ textarea { min-height:92px; resize:vertical; font-size:12px; }
   touch-action: manipulation;
   -webkit-appearance: auto;
 }
+
+/* v0.7.3: aktives Bohrungswerkzeug in der Modellieren-Leiste */
+#holeToolBtn { border-color: #397985; color: #8ce5ef; background: rgba(85,197,213,.10); }
+#holeToolBtn:active { background: var(--accent-dark); }
