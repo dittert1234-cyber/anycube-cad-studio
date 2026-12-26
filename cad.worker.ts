@@ -52,13 +52,30 @@ function validate(p: PrimitiveParameters) {
   }
   const outerRadius = p.diameter / 2;
   if (p.thread) {
-    if (p.kind !== 'cylinder') throw new Error('Außengewinde sind derzeit nur für Zylinder verfügbar.');
     const nominal = Number(p.thread.size.slice(1));
-    if (!Number.isFinite(nominal) || Math.abs(p.diameter - nominal) > 0.001) {
-      throw new Error(`Für ${p.thread.size} muss der Zylinderdurchmesser ${nominal} mm betragen.`);
-    }
     const pitches: Record<string, number> = { M3: 0.5, M4: 0.7, M5: 0.8, M6: 1, M8: 1.25, M10: 1.5, M12: 1.75 };
-    if (p.height < pitches[p.thread.size] * 2) throw new Error(`Das Bauteil ist für ${p.thread.size} zu kurz. Mindestlänge: ${(pitches[p.thread.size] * 2).toFixed(2)} mm.`);
+    const pitch = pitches[p.thread.size];
+    if (p.thread.mode === 'external') {
+      if (p.kind !== 'cylinder') throw new Error('Außengewinde sind derzeit nur für Zylinder verfügbar.');
+      if (!Number.isFinite(nominal) || Math.abs(p.diameter - nominal) > 0.001) throw new Error(`Für ${p.thread.size} muss der Zylinderdurchmesser ${nominal} mm betragen.`);
+      if (p.height < pitch * 2) throw new Error(`Das Bauteil ist für ${p.thread.size} zu kurz. Mindestlänge: ${(pitch * 2).toFixed(2)} mm.`);
+    } else {
+      if (p.kind === 'sphere') throw new Error('Innengewinde sind nur in Quadern und Zylindern möglich.');
+      const depth = p.thread.depth ?? p.height;
+      const x = p.thread.x ?? 0;
+      const y = p.thread.y ?? 0;
+      if (![depth, x, y].every(Number.isFinite) || depth < pitch * 2 || depth > p.height) throw new Error(`Die Gewindetiefe für ${p.thread.size} muss mindestens ${(pitch * 2).toFixed(2)} mm und höchstens ${p.height} mm betragen.`);
+      if (p.kind === 'box' && (Math.abs(x) + nominal / 2 >= p.width / 2 || Math.abs(y) + nominal / 2 >= p.depth / 2)) throw new Error('Das Innengewinde liegt zu nah an oder außerhalb der Bauteilkante.');
+      if (p.kind === 'cylinder' && Math.hypot(x, y) + nominal / 2 >= outerRadius) throw new Error('Das Innengewinde liegt zu nah am Zylinderrand.');
+      for (let i = 0; i < p.holes.length; i++) {
+        const hole = p.holes[i];
+        if (Math.hypot(x - hole.x, y - hole.y) < nominal / 2 + hole.diameter / 2) throw new Error(`Das Innengewinde überschneidet sich mit Bohrung ${i + 1}.`);
+      }
+    }
+    for (let i = 0; i < p.holes.length; i++) {
+      const hole = p.holes[i];
+      if (hole.depth !== undefined && (p.kind === 'sphere' || !Number.isFinite(hole.depth) || hole.depth <= 0 || hole.depth > p.height)) throw new Error(`Bohrung ${i + 1}: Sacklochtiefe muss größer 0 und höchstens ${p.height} mm sein. Bei Kugeln sind Sacklöcher nicht verfügbar.`);
+    }
   }
   for (let i = 0; i < p.holes.length; i++) {
     const hole = p.holes[i];
@@ -101,9 +118,21 @@ function buildShape(p: PrimitiveParameters) {
     shape = shape.fuse(helicalThread);
   }
 
+  if (p.thread?.mode === 'internal') {
+    const x = p.kind === 'box' ? p.width / 2 + (p.thread.x ?? 0) : (p.thread.x ?? 0);
+    const y = p.kind === 'box' ? p.depth / 2 + (p.thread.y ?? 0) : (p.thread.y ?? 0);
+    const depth = p.thread.depth ?? p.height;
+    const radius = Number(p.thread.size.slice(1)) / 2;
+    const bore = makeCylinder(radius, depth + 1, [x, y, -1], [0, 0, 1]);
+    shape = shape.cut(bore);
+    const internalConfig = metricThreadConfig(p.thread.size, depth, false, 0);
+    const internalHelix = makeThread(internalConfig).translate([x, y, 0]);
+    shape = shape.fuse(internalHelix);
+  }
+
   for (const hole of p.holes) {
     const radius = hole.diameter / 2;
-    const length = p.kind === 'sphere' ? p.diameter + 2 : p.height + 2;
+    const length = p.kind === 'sphere' ? p.diameter + 2 : (hole.depth ?? p.height) + 1;
     const startZ = p.kind === 'sphere' ? -p.diameter / 2 - 1 : -1;
     const centerX = p.kind === 'box' ? p.width / 2 + hole.x : hole.x;
     const centerY = p.kind === 'box' ? p.depth / 2 + hole.y : hole.y;
@@ -130,11 +159,13 @@ scope.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
     const stl = await shape.blobSTL({ tolerance: 0.08, angularTolerance: 0.08 }).arrayBuffer();
     const step = await shape.blobSTEP().arrayBuffer();
     const label = p.kind === 'box' ? 'Quader' : p.kind === 'cylinder' ? 'Zylinder' : 'Kugel';
+    const blindCount = p.holes.filter((hole) => hole.depth !== undefined).length;
     const holeText = p.holes.length === 1 ? '1 Bohrung' : `${p.holes.length} Bohrungen`;
-    const threadText = p.thread ? `; metrisches Außengewinde ${p.thread.size} als Helix erzeugt` : '';
+    const blindText = blindCount ? `, davon ${blindCount} Sackloch${blindCount === 1 ? '' : 'bohrungen'}` : '';
+    const threadText = p.thread ? `; metrisches ${p.thread.mode === 'external' ? 'Außen' : 'Innen'}gewinde ${p.thread.size} als Helix erzeugt` : '';
     const response: CadWorkerResponse = {
       id: request.id, type: 'primitive-result', status: 'ready',
-      message: `${label} als OpenCascade-Volumenkörper berechnet; ${holeText} berücksichtigt${threadText}. STL und STEP wurden erzeugt.`,
+      message: `${label} als OpenCascade-Volumenkörper berechnet; ${holeText} berücksichtigt${blindText}${threadText}. STL und STEP wurden erzeugt.`,
       stl, step,
     };
     scope.postMessage(response, [stl, step]);
