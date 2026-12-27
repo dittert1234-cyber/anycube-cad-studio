@@ -42,6 +42,8 @@ export default function App() {
   const [importStatus, setImportStatus] = useState('Noch keine Datei importiert.');
   const [builtParams, setBuiltParams] = useState<PrimitiveParameters | null>(null);
   const [figureJson, setFigureJson] = useState('');
+  const [constructionType, setConstructionType] = useState<'angle' | 'knob' | 'grip' | 'clamp' | 'towel'>('angle');
+  const [construction, setConstruction] = useState({ length: 80, width: 30, height: 50, thickness: 5, angle: 90, diameter: 24, spacing: 100, gap: 25 });
   const [builtFigureJson, setBuiltFigureJson] = useState<string | null>(null);
   const modelOutOfDate = builtFigureJson !== null
     ? builtFigureJson !== figureJson
@@ -447,10 +449,10 @@ ${aiDescription}`;
     void navigator.clipboard.writeText(prompt).then(() => setAiNotice('Figuren-CAD-Prompt kopiert. In ChatGPT einfügen und bei Bedarf ein Referenzbild mitsenden.')).catch(() => setAiNotice('Kopieren nicht möglich. Prompt bitte manuell kopieren.'));
   };
 
-  const createFigure = async () => {
+  const createFigure = async (jsonInput = figureJson) => {
     if (!client.current || status !== 'ready' || busy) return;
     try {
-      const normalized = figureJson.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, '');
+      const normalized = jsonInput.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, '');
       const parsed: unknown = JSON.parse(normalized);
       const validation = validateFigureCadDocument(parsed);
       if (!validation.valid) throw new Error(validation.errors.join(' '));
@@ -464,7 +466,7 @@ ${aiDescription}`;
       setStep(result.step);
       setThreeMf(result.threeMf);
       setBuiltParams(null);
-      setBuiltFigureJson(figureJson);
+      setBuiltFigureJson(jsonInput);
       setMessage(result.message);
       setAiNotice('Figur erfolgreich berechnet. STL, STEP und 3MF sind verfügbar.');
     } catch (error) {
@@ -475,6 +477,58 @@ ${aiDescription}`;
     } finally {
       setBusy(false);
     }
+  };
+
+
+  const buildConstructionTemplate = async () => {
+    const c = construction;
+    const parts: FigureCadDocument['parts'] = [];
+    const addBox = (id: string, name: string, width: number, depth: number, height: number, x: number, y: number, z: number, rotation = { x: 0, y: 0, z: 0 }, assembly: 'union' | 'separate' = 'union') => {
+      parts.push({ id, name, kind: 'box', dimensions: { width, depth, height }, position: { x, y, z }, rotation, parentId: null, assembly });
+    };
+    const addCylinder = (id: string, name: string, diameter: number, height: number, x: number, y: number, z: number, rotation = { x: 0, y: 0, z: 0 }, assembly: 'union' | 'separate' = 'union') => {
+      parts.push({ id, name, kind: 'cylinder', dimensions: { diameter, height }, position: { x, y, z }, rotation, parentId: null, assembly });
+    };
+    let name = '';
+    if (constructionType === 'angle') {
+      name = 'Verstellbarer Montagewinkel';
+      const rad = (c.angle - 90) * Math.PI / 180;
+      const armX = -c.length / 2 + c.thickness / 2;
+      const armZ = c.thickness / 2 + c.height / 2;
+      addBox('base', 'Grundschenkel', c.length, c.width, c.thickness, 0, 0, 0);
+      addBox('arm', 'Winkelschenkel', c.thickness, c.width, c.height, armX, 0, armZ - c.thickness * 0.15, { x: 0, y: -rad * 180 / Math.PI, z: 0 });
+    } else if (constructionType === 'knob') {
+      name = 'Griffknauf mit Befestigungszapfen';
+      addCylinder('shaft', 'Befestigungszapfen', Math.max(4, c.thickness * 1.5), c.height, 0, 0, 0);
+      addCylinder('knob', 'Griffknauf', c.diameter, Math.max(8, c.thickness * 2), 0, 0, c.height / 2 + c.thickness);
+    } else if (constructionType === 'grip') {
+      name = 'Bügelgriff / Handtuchhalter';
+      const plate = Math.max(5, c.thickness);
+      addBox('mount-left', 'Wandbefestigung links', c.diameter, plate, c.height, -c.spacing / 2, 0, 0);
+      addBox('mount-right', 'Wandbefestigung rechts', c.diameter, plate, c.height, c.spacing / 2, 0, 0);
+      addBox('standoff-left', 'Ausleger links', plate, c.width, plate, -c.spacing / 2, plate / 2 + c.width / 2, 0);
+      addBox('standoff-right', 'Ausleger rechts', plate, c.width, plate, c.spacing / 2, plate / 2 + c.width / 2, 0);
+      addCylinder('bar', 'Griffstange', Math.max(6, c.thickness * 2), c.length, 0, plate + c.width, 0, { x: 0, y: 90, z: 0 });
+      addCylinder('cap-left', 'Endkappe links', c.diameter * 0.8, plate * 2, -c.length / 2, plate + c.width, 0, { x: 0, y: 90, z: 0 });
+      addCylinder('cap-right', 'Endkappe rechts', c.diameter * 0.8, plate * 2, c.length / 2, plate + c.width, 0, { x: 0, y: 90, z: 0 });
+    } else if (constructionType === 'clamp') {
+      name = 'U-Klemme mit Klemmspindel';
+      addBox('back', 'Klemmenrücken', c.length, c.width, c.thickness, 0, 0, -c.height / 2);
+      addBox('jaw-left', 'Klemmbacke links', c.thickness, c.width, c.height, -(c.gap + c.thickness) / 2, 0, 0);
+      addBox('jaw-right', 'Klemmbacke rechts', c.thickness, c.width, c.height, (c.gap + c.thickness) / 2, 0, 0);
+      addCylinder('screw', 'Klemmspindel', Math.max(5, c.thickness), c.gap, 0, 0, c.height / 2, { x: 0, y: 90, z: 0 });
+      addCylinder('handle', 'Spindelgriff', Math.max(5, c.thickness), c.width * 1.4, 0, 0, c.height / 2, { x: 90, y: 0, z: 0 }, 'separate');
+    } else {
+      name = 'Wandhalter für Handtuchhalter';
+      addBox('wall', 'Wandplatte', c.length, c.thickness, c.height, 0, 0, 0);
+      addCylinder('arm', 'Ausleger', c.diameter, c.width, 0, c.thickness / 2 + c.width / 2, 0, { x: 90, y: 0, z: 0 });
+      addCylinder('stop', 'Endknauf', c.diameter * 1.5, c.thickness * 2, 0, c.thickness / 2 + c.width, 0, { x: 90, y: 0, z: 0 });
+    }
+    const document: FigureCadDocument = { schema: 'anycube.figure', version: 1, name, units: 'mm', targetHeight: Math.max(c.height, c.length, c.width, c.diameter), parts };
+    const json = JSON.stringify(document, null, 2);
+    setFigureJson(json);
+    setAiNotice('Vorlage wird als parametrische Baugruppe berechnet …');
+    await createFigure(json);
   };
 
   const canEditEdges = params.kind !== 'sphere';
@@ -584,6 +638,44 @@ ${aiDescription}`;
             <label>Tiefe<input type="number" min="0.5" max={params.height} step="0.5" placeholder="Durchgang" value={hole.depth ?? ''} onChange={(e) => updateHole(hole.id, 'depth', e.target.value === '' ? null : Number(e.target.value))} /></label>
           </div>
         </div>)}</div>}
+
+        <div className="section-rule" /><p className="eyebrow">KONSTRUKTIONSELEMENTE · VORLAGEN</p>
+        <p className="small-note">Parametrische Baugruppen für Montage, Griffe und Halter. Maße in mm; die Vorlage wird direkt als editierbare Einzelteil-Konstruktion geladen.</p>
+        <label className="field-label">Konstruktionstyp<select value={constructionType} onChange={(e) => setConstructionType(e.target.value as typeof constructionType)}>
+          <option value="angle">Winkel / Verbinder</option><option value="knob">Knauf / Griffknopf</option><option value="grip">Bügelgriff / Handtuchhalter</option><option value="clamp">U-Klemme mit Spindel</option><option value="towel">Wandhalter mit Ausleger</option>
+        </select></label>
+        <div className="construction-grid">
+          {constructionType === 'angle' && <>
+            <label className="field-label">Schenkellänge<input type="number" min="10" value={construction.length} onChange={(e) => setConstruction((v) => ({ ...v, length: Number(e.target.value) }))} /></label>
+            <label className="field-label">Schenkelhöhe<input type="number" min="10" value={construction.height} onChange={(e) => setConstruction((v) => ({ ...v, height: Number(e.target.value) }))} /></label>
+            <label className="field-label">Breite<input type="number" min="5" value={construction.width} onChange={(e) => setConstruction((v) => ({ ...v, width: Number(e.target.value) }))} /></label>
+            <label className="field-label">Winkel (°)<input type="number" min="15" max="165" value={construction.angle} onChange={(e) => setConstruction((v) => ({ ...v, angle: Number(e.target.value) }))} /></label>
+          </>}
+          {constructionType === 'knob' && <>
+            <label className="field-label">Knauf-Ø<input type="number" min="8" value={construction.diameter} onChange={(e) => setConstruction((v) => ({ ...v, diameter: Number(e.target.value) }))} /></label>
+            <label className="field-label">Zapfenlänge<input type="number" min="5" value={construction.height} onChange={(e) => setConstruction((v) => ({ ...v, height: Number(e.target.value) }))} /></label>
+          </>}
+          {constructionType === 'grip' && <>
+            <label className="field-label">Grifflänge<input type="number" min="30" value={construction.length} onChange={(e) => setConstruction((v) => ({ ...v, length: Number(e.target.value) }))} /></label>
+            <label className="field-label">Befestigungsabstand<input type="number" min="30" value={construction.spacing} onChange={(e) => setConstruction((v) => ({ ...v, spacing: Number(e.target.value) }))} /></label>
+            <label className="field-label">Ausladung / Höhe<input type="number" min="10" value={construction.height} onChange={(e) => setConstruction((v) => ({ ...v, height: Number(e.target.value) }))} /></label>
+            <label className="field-label">Stangen-Ø<input type="number" min="6" value={construction.thickness} onChange={(e) => setConstruction((v) => ({ ...v, thickness: Number(e.target.value) }))} /></label>
+          </>}
+          {constructionType === 'clamp' && <>
+            <label className="field-label">Gesamtbreite<input type="number" min="15" value={construction.length} onChange={(e) => setConstruction((v) => ({ ...v, length: Number(e.target.value) }))} /></label>
+            <label className="field-label">Klemmenhöhe<input type="number" min="15" value={construction.height} onChange={(e) => setConstruction((v) => ({ ...v, height: Number(e.target.value) }))} /></label>
+            <label className="field-label">Klemmöffnung<input type="number" min="5" value={construction.gap} onChange={(e) => setConstruction((v) => ({ ...v, gap: Number(e.target.value) }))} /></label>
+            <label className="field-label">Materialstärke<input type="number" min="3" value={construction.thickness} onChange={(e) => setConstruction((v) => ({ ...v, thickness: Number(e.target.value) }))} /></label>
+          </>}
+          {constructionType === 'towel' && <>
+            <label className="field-label">Wandplatte Breite<input type="number" min="15" value={construction.length} onChange={(e) => setConstruction((v) => ({ ...v, length: Number(e.target.value) }))} /></label>
+            <label className="field-label">Wandplatte Höhe<input type="number" min="15" value={construction.height} onChange={(e) => setConstruction((v) => ({ ...v, height: Number(e.target.value) }))} /></label>
+            <label className="field-label">Ausladung<input type="number" min="15" value={construction.width} onChange={(e) => setConstruction((v) => ({ ...v, width: Number(e.target.value) }))} /></label>
+            <label className="field-label">Stangen-Ø<input type="number" min="6" value={construction.diameter} onChange={(e) => setConstruction((v) => ({ ...v, diameter: Number(e.target.value) }))} /></label>
+          </>}
+        </div>
+        <label className="field-label">Material- / Wandstärke (mm)<input type="number" min="2" value={construction.thickness} onChange={(e) => setConstruction((v) => ({ ...v, thickness: Number(e.target.value) }))} /></label>
+        <button className="tool ai-action" disabled={status !== 'ready' || busy} onClick={() => void buildConstructionTemplate()}>Vorlage als 3D-Modell erstellen</button>
         <div className="section-rule" /><p className="eyebrow">KI-CAD · CHATGPT</p>
         <p className="small-note">Ohne API-Kosten: Beschreibung hier eingeben, den Konstruktions-Prompt kopieren und in ChatGPT einfügen. Du kannst dort auch ein Referenzbild mitsenden. Das zurückgegebene JSON hier einfügen und übernehmen.</p>
         <label className="field-label">Was soll konstruiert werden?<textarea className="ai-textarea" rows={4} value={aiDescription} onChange={(e) => setAiDescription(e.target.value)} placeholder="z. B. Eine Spardose, 120 mm hoch, 60 mm Durchmesser, mit Münzschlitz und verschließbarem Boden." /></label>
