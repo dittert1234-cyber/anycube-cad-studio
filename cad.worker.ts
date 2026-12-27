@@ -452,6 +452,7 @@ function buildShape(p: PrimitiveParameters) {
     const x = p.kind === 'box' ? p.width / 2 + (p.thread.x ?? 0) : (p.thread.x ?? 0);
     const y = p.kind === 'box' ? p.depth / 2 + (p.thread.y ?? 0) : (p.thread.y ?? 0);
     const depth = p.thread.depth ?? p.height;
+    const startZ = p.thread.z ?? 0;
     const radius = Number(p.thread.size.slice(1)) / 2;
     const bore = makeCylinder(radius, depth + 1, [x, y, startZ - 1], [0, 0, 1]);
     shape = shape.cut(bore);
