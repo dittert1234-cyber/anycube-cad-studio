@@ -92,6 +92,8 @@ export default function App() {
   const [build123dUrl, setBuild123dUrl] = useState('');
   const [build123dStatus, setBuild123dStatus] = useState('Noch nicht verbunden.');
   const [waveSpeedFile, setWaveSpeedFile] = useState<File | null>(null);
+  const [waveSpeedTargetWidth, setWaveSpeedTargetWidth] = useState(60);
+  const [waveSpeedTargetLength, setWaveSpeedTargetLength] = useState(60);
   const [waveSpeedBusy, setWaveSpeedBusy] = useState(false);
   const [waveSpeedId, setWaveSpeedId] = useState('');
   const [waveSpeedStatus, setWaveSpeedStatus] = useState('Noch kein Bild-zu-3D-Auftrag gestartet.');
@@ -274,7 +276,7 @@ export default function App() {
     setSelectedCadFace(null); setSelectedCadEdge(null); selectedFaceMeshRef.current = null; selectedEdgeMeshRef.current = null;
   }, [stl, cadFaces]);
 
-  const importFile = async (file: File) => {
+  const importFile = async (file: File, targetFootprint?: { width: number; length: number }) => {
     const detectedFormat = detectImportFormat(file.name);
     const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
     try {
@@ -324,6 +326,14 @@ export default function App() {
       setBuiltFigureJson(null);
       const bounds = new THREE.Box3().setFromObject(object);
       const size = bounds.getSize(new THREE.Vector3());
+      if (targetFootprint && size.x > 0 && size.z > 0) {
+        // GLB/GLTF models are commonly Y-up: X and Z define the footprint, Y the height.
+        const scaleX = targetFootprint.width / size.x;
+        const scaleZ = targetFootprint.length / size.z;
+        const heightScale = Math.min(scaleX, scaleZ);
+        object.scale.set(object.scale.x * scaleX, object.scale.y * heightScale, object.scale.z * scaleZ);
+        object.updateMatrixWorld(true);
+      }
       const center = bounds.getCenter(new THREE.Vector3());
       object.position.sub(center);
       const radius = Math.max(size.length() / 2, 10);
@@ -428,8 +438,8 @@ export default function App() {
       anchor.href = localUrl; anchor.download = file.name; anchor.style.display = 'none';
       document.body.appendChild(anchor); anchor.click(); anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(localUrl), 60000);
-      await importFile(file);
-      setWaveSpeedStatus('Fertig: GLB-Datei wurde heruntergeladen und in die 3D-Arbeitsfläche importiert. Für den 3D-Druck bitte anschließend Geometrie prüfen und als STL/3MF exportieren.');
+      await importFile(file, { width: waveSpeedTargetWidth, length: waveSpeedTargetLength });
+      setWaveSpeedStatus(`Fertig: Modell importiert und auf ${waveSpeedTargetWidth} × ${waveSpeedTargetLength} mm Grundfläche skaliert. Höhe proportional angepasst. Für den 3D-Druck bitte anschließend Geometrie prüfen und als STL/3MF exportieren.`);
     } catch (error) {
       setWaveSpeedStatus(error instanceof Error ? error.message : 'Abfrage oder Download fehlgeschlagen.');
     } finally { setWaveSpeedBusy(false); }
@@ -970,6 +980,15 @@ ${aiDescription}`;
         <button className="tool ai-action" disabled={status !== 'ready' || busy} onClick={() => void buildConstructionTemplate()}>Vorlage als 3D-Modell erstellen</button>
         <div className="section-rule" /><p className="eyebrow">KI-BILD ZU 3D · WAVESPEED</p>
         <p className="small-note">Lade eine einzelne Hauptansicht hoch. Anycube sendet sie über Supabase sicher an WaveSpeed TRELLIS.2. Testprofil: 1024 px, Textur 2048, 200.000 Flächen. Der Auftrag kann kostenpflichtig sein.</p>
+        <div className="field-grid">
+          <label className="field-label">Gewünschte Breite (mm)
+            <input type="number" min="1" max="1000" step="1" value={waveSpeedTargetWidth} onChange={(event) => setWaveSpeedTargetWidth(Math.max(1, Number(event.target.value) || 1))} />
+          </label>
+          <label className="field-label">Gewünschte Länge (mm)
+            <input type="number" min="1" max="1000" step="1" value={waveSpeedTargetLength} onChange={(event) => setWaveSpeedTargetLength(Math.max(1, Number(event.target.value) || 1))} />
+          </label>
+        </div>
+        <p className="small-note">Die Maße beziehen sich auf die Grundfläche des fertigen Modells. Die Höhe wird proportional angepasst.</p>
         <label className="field-label">Referenzbild (PNG/JPG/WEBP)
           <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { setWaveSpeedFile(event.target.files?.[0] ?? null); setWaveSpeedId(''); setWaveSpeedDetails(''); }} />
         </label>
