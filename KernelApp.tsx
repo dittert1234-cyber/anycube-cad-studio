@@ -87,6 +87,11 @@ export default function App() {
   const [builtFigureJson, setBuiltFigureJson] = useState<string | null>(null);
   const [build123dUrl, setBuild123dUrl] = useState('');
   const [build123dStatus, setBuild123dStatus] = useState('Noch nicht verbunden.');
+  const [waveSpeedFile, setWaveSpeedFile] = useState<File | null>(null);
+  const [waveSpeedBusy, setWaveSpeedBusy] = useState(false);
+  const [waveSpeedId, setWaveSpeedId] = useState('');
+  const [waveSpeedStatus, setWaveSpeedStatus] = useState('Noch kein Bild-zu-3D-Auftrag gestartet.');
+  const [waveSpeedDetails, setWaveSpeedDetails] = useState('');
   const modelOutOfDate = builtFigureJson !== null
     ? builtFigureJson !== figureJson
     : builtParams !== null && JSON.stringify(builtParams) !== JSON.stringify(params);
@@ -295,6 +300,62 @@ export default function App() {
     } catch (error) {
       setImportStatus(error instanceof Error ? error.message : 'Import fehlgeschlagen.');
     }
+  };
+
+  const waveSpeedRequest = async (payload: Record<string, unknown>) => {
+    const raw = localStorage.getItem('anycube.auth.session.v1');
+    if (!raw) throw new Error('Bitte zuerst bei Anycube anmelden.');
+    const session = JSON.parse(raw) as { access_token?: string };
+    if (!session.access_token) throw new Error('Keine gültige Anmeldung gefunden. Bitte neu anmelden.');
+    const response = await fetch('https://wuvwqbkwwnzqoejkrlhl.supabase.co/functions/v1/wavespeed-3d', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: 'sb_publishable_yDwyd0E8cmUB6nm6g5vnqQ_2A-unDUS',
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || data.message || `WaveSpeed-Fehler (HTTP ${response.status})`);
+    return data;
+  };
+
+  const startWaveSpeed = async () => {
+    if (!waveSpeedFile || waveSpeedBusy) return;
+    if (waveSpeedFile.size > 8 * 1024 * 1024) {
+      setWaveSpeedStatus('Bild zu groß. Bitte ein Bild unter 8 MB verwenden.');
+      return;
+    }
+    setWaveSpeedBusy(true); setWaveSpeedStatus('Bild wird übertragen und 3D-Auftrag gestartet …'); setWaveSpeedDetails('');
+    try {
+      const image = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Bild konnte nicht gelesen werden.'));
+        reader.onerror = () => reject(new Error('Bild konnte nicht gelesen werden.'));
+        reader.readAsDataURL(waveSpeedFile);
+      });
+      const data = await waveSpeedRequest({ action: 'submit', image, resolution: '1024', texture_size: 2048, target_face_count: 200000, remove_background: true });
+      const id = data.id || data.data?.id || data.prediction_id || data.data?.prediction_id || '';
+      setWaveSpeedId(typeof id === 'string' ? id : '');
+      setWaveSpeedDetails(JSON.stringify(data, null, 2));
+      setWaveSpeedStatus(id ? 'Auftrag wurde angenommen. Die KI erstellt jetzt das 3D-Modell.' : 'Antwort erhalten. Bitte die Rückgabe prüfen; es wurde keine Auftrags-ID erkannt.');
+    } catch (error) {
+      setWaveSpeedStatus(error instanceof Error ? error.message : 'WaveSpeed-Aufruf fehlgeschlagen.');
+    } finally { setWaveSpeedBusy(false); }
+  };
+
+  const checkWaveSpeedResult = async () => {
+    if (!waveSpeedId || waveSpeedBusy) return;
+    setWaveSpeedBusy(true); setWaveSpeedStatus('Ergebnis wird abgefragt …');
+    try {
+      const data = await waveSpeedRequest({ action: 'result', id: waveSpeedId });
+      setWaveSpeedDetails(JSON.stringify(data, null, 2));
+      const statusText = data.status || data.data?.status || 'Antwort erhalten';
+      setWaveSpeedStatus(`WaveSpeed-Status: ${statusText}. Die vollständige Rückgabe steht darunter.`);
+    } catch (error) {
+      setWaveSpeedStatus(error instanceof Error ? error.message : 'Abfrage fehlgeschlagen.');
+    } finally { setWaveSpeedBusy(false); }
   };
 
   const update = useCallback(<K extends keyof PrimitiveParameters,>(key: K, value: PrimitiveParameters[K]) => {
@@ -830,6 +891,16 @@ ${aiDescription}`;
         </div>
         <label className="field-label">Material- / Wandstärke (mm)<input type="number" min="2" value={construction.thickness} onChange={(e) => setConstruction((v) => ({ ...v, thickness: Number(e.target.value) }))} /></label>
         <button className="tool ai-action" disabled={status !== 'ready' || busy} onClick={() => void buildConstructionTemplate()}>Vorlage als 3D-Modell erstellen</button>
+        <div className="section-rule" /><p className="eyebrow">KI-BILD ZU 3D · WAVESPEED</p>
+        <p className="small-note">Lade eine einzelne Hauptansicht hoch. Anycube sendet sie über Supabase sicher an WaveSpeed TRELLIS.2. Testprofil: 1024 px, Textur 2048, 200.000 Flächen. Der Auftrag kann kostenpflichtig sein.</p>
+        <label className="field-label">Referenzbild (PNG/JPG/WEBP)
+          <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { setWaveSpeedFile(event.target.files?.[0] ?? null); setWaveSpeedId(''); setWaveSpeedDetails(''); }} />
+        </label>
+        {waveSpeedFile && <p className="small-note">Ausgewählt: {waveSpeedFile.name} · {(waveSpeedFile.size / 1024 / 1024).toFixed(2)} MB</p>}
+        <button className="tool ai-action" disabled={!waveSpeedFile || waveSpeedBusy} onClick={() => void startWaveSpeed()}>{waveSpeedBusy ? 'WaveSpeed arbeitet …' : 'Bild an WaveSpeed senden'}</button>
+        <button className="tool" disabled={!waveSpeedId || waveSpeedBusy} onClick={() => void checkWaveSpeedResult()}>3D-Ergebnis / Status prüfen</button>
+        <p className="small-note" role="status">{waveSpeedStatus}</p>
+        {waveSpeedDetails && <details><summary className="small-note">Technische Antwort anzeigen</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:10,color:'#a9c5cc'}}>{waveSpeedDetails}</pre></details>}
         <div className="section-rule" /><p className="eyebrow">KI-CAD · CHATGPT</p>
         <p className="small-note">Ohne API-Kosten: Beschreibung hier eingeben, den Konstruktions-Prompt kopieren und in ChatGPT einfügen. Du kannst dort auch ein Referenzbild mitsenden. Das zurückgegebene JSON hier einfügen und übernehmen.</p>
         <label className="field-label">Was soll konstruiert werden?<textarea className="ai-textarea" rows={4} value={aiDescription} onChange={(e) => setAiDescription(e.target.value)} placeholder="z. B. Eine Spardose, 120 mm hoch, 60 mm Durchmesser, mit Münzschlitz und verschließbarem Boden." /></label>
