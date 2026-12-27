@@ -9,6 +9,7 @@ import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import { KernelClient } from './kernelClient';
 import type { BooleanDefinition, CadEdgeData, CadFaceMesh, CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters, ThreadSize } from './kernelTypes';
 import { validateFigureCadDocument, type FigureCadDocument } from './figureTypes';
+import { detectImportFormat, SUPPORTED_IMPORT_ACCEPT, IMPORT_FORMATS } from './importManager';
 
 const names: Record<PrimitiveKind, string> = { box: 'Quader', cylinder: 'Zylinder', sphere: 'Kugel', extrusion: 'Skizze' };
 const initial: PrimitiveParameters = {
@@ -238,8 +239,11 @@ export default function App() {
   }, [stl, cadFaces]);
 
   const importFile = async (file: File) => {
+    const detectedFormat = detectImportFormat(file.name);
     const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
     try {
+      if (!detectedFormat) throw new Error('Dateityp unbekannt. Unterstützt: STL, 3MF, OBJ, GLB, GLTF, SVG, PNG, JPG und WEBP.');
+      if (detectedFormat.status === 'planned') throw new Error(`${detectedFormat.label} wurde erkannt, der passende CAD-Importer ist aber noch nicht eingebaut.`);
       setCadFaces(null); setCadEdges(null); setSelectedCadFace(null); setSelectedCadEdge(null);
       let object: THREE.Object3D;
       if (extension === 'stl') {
@@ -967,10 +971,10 @@ ${aiDescription}`;
         <p className="eyebrow">DATEIEN · IMPORT</p>
         <h2>Modell importieren</h2>
         <p className="small-note">Datei auswählen oder per Drag & Drop in den 3D-Arbeitsbereich ziehen.</p>
-        <input ref={importInputRef} type="file" accept=".stl,.3mf,.obj,.glb,.gltf,.svg,.png,.jpg,.jpeg,.webp" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void importFile(file); event.currentTarget.value = ''; }} />
+        <input ref={importInputRef} type="file" accept={SUPPORTED_IMPORT_ACCEPT} hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void importFile(file); event.currentTarget.value = ''; }} />
         <button className="tool ai-action" onClick={() => importInputRef.current?.click()}>Datei auswählen</button>
         <p className="small-note" role="status">{importStatus}</p>
-        <p className="small-note">Aktuell: STL, 3MF, OBJ, GLB, GLTF, SVG, PNG, JPG und WEBP. Meshes/Bilder sind Vorschau- bzw. Referenzdaten, keine automatisch parametrischen CAD-Körper. STEP, IGES und DXF benötigen noch eigene Importer.</p>
+        <div className="import-format-groups">{(['3d-mesh','cad-exchange','2d-vector','image-reference'] as const).map((category) => <div className="import-format-group" key={category}><b>{category === '3d-mesh' ? '3D-Modelle' : category === 'cad-exchange' ? 'CAD-Austausch' : category === '2d-vector' ? '2D-Zeichnungen' : 'Bildvorlagen'}</b><div>{IMPORT_FORMATS.filter((format) => format.category === category).map((format) => <span className={format.status === 'supported' ? 'import-format supported' : 'import-format planned'} key={format.extension} title={format.description}>{format.label}{format.status === 'supported' ? ' ✓' : ' · geplant'}</span>)}</div></div>)}</div><p className="small-note">Grün markierte Formate sind direkt importierbar. Geplante Formate werden bereits erkannt, benötigen aber noch ihren eigenen Importer. Importierte Meshes und Bilder sind derzeit Vorschau-/Referenzdaten, keine automatisch parametrischen B-Rep-Körper.</p>
       <div className="section-rule" /><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel und 2D-Skizzen</li><li>Geschlossene 2D-Profile mit echter 3D-Extrusion</li><li>Zweiter Körper mit boolescher Vereinigung, Differenz und Schnittmenge</li><li>Abrundung und Fase an geeigneten Kanten von Quadern, Zylindern und extrudierten Profilen</li><li>Bis zu 32 frei positionierte Durchgangsbohrungen</li><li>ISO-Metrik-Außen- und Innengewinde M3 bis M12 als echte Helix</li><li>Durchgangs- und Sacklochbohrungen mit einstellbarer Tiefe</li><li>Hohlkörper mit einstellbarer Wand-, Boden- und Deckelstärke</li><li>Automatische Prüfung von Randabständen und Überschneidungen</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL-, STEP- und 3MF-Export für den 3D-Druck</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Bohrungen werden als echte boolesche Volumenoperationen erzeugt.</div><div className="note warning">Sacklochgewinde, Baugruppen und weiterführende KI-Konstruktion folgen in weiteren Ausbaustufen.</div></aside>
     </div>
   </main>;
