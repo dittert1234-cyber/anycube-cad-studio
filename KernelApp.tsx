@@ -829,7 +829,7 @@ ${aiDescription}`;
   return <main className="app-shell">
     <header className="topbar">
       <a className="brand" href="./" aria-label="Anycube CAD Studio Startseite"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · 2.0</small></span></a>
-      <div className="top-actions"><span className={`status ${status}`}><i />{status === 'ready' ? 'OpenCascade bereit' : status === 'error' ? 'Kernel-Fehler' : 'Initialisierung'}</span></div>
+      <div className="top-actions"><span className="cloud-save-status" role="status">{storageStatus}</span><span className={`status ${status}`}><i />{status === 'ready' ? 'OpenCascade bereit' : status === 'error' ? 'Kernel-Fehler' : 'Initialisierung'}</span></div>
     </header>
     <div className="workspace">
       <aside className="panel">
