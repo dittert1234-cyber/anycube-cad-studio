@@ -1,4 +1,4 @@
-import { useEffect, useState, type PropsWithChildren, type FormEvent } from 'react';
+import { useEffect, useState, type PropsWithChildren, type FormEvent, type CSSProperties } from 'react';
 
 const SUPABASE_URL = 'https://wuvwqbkwwnzqoejkrlhl.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_yDwyd0E8cmUB6nm6g5vnqQ_2A-unDUS';
@@ -120,7 +120,7 @@ export default function AuthGate({ children }: PropsWithChildren) {
   </main>;
 }
 
-const styles: Record<string, React.CSSProperties> = {
+const styles: Record<string, CSSProperties> = {
   page: { minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24, boxSizing: 'border-box', background: 'radial-gradient(circle at 50% 0%, #243746 0, #111820 48%, #0b1118 100%)', color: '#edf4f6', fontFamily: 'Inter, system-ui, sans-serif' },
   card: { width: '100%', maxWidth: 410, boxSizing: 'border-box', padding: 32, border: '1px solid #344653', borderRadius: 18, background: '#17232d', boxShadow: '0 24px 80px #0008' },
   mark: { width: 48, height: 48, display: 'grid', placeItems: 'center', borderRadius: 13, background: '#2a9d8f', color: '#081514', fontWeight: 900, fontSize: 26, marginBottom: 22 },
