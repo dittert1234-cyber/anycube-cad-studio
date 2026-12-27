@@ -10,6 +10,7 @@ import { KernelClient } from './kernelClient';
 import type { BooleanDefinition, CadEdgeData, CadFaceMesh, CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters, ThreadSize } from './kernelTypes';
 import { validateFigureCadDocument, type FigureCadDocument } from './figureTypes';
 import { detectImportFormat, SUPPORTED_IMPORT_ACCEPT, IMPORT_FORMATS } from './importManager';
+import { loadLatestCadProject, saveCadProject, type CadDocument } from './cadStorage';
 
 const names: Record<PrimitiveKind, string> = { box: 'Quader', cylinder: 'Zylinder', sphere: 'Kugel', extrusion: 'Skizze' };
 const initial: PrimitiveParameters = {
@@ -57,6 +58,8 @@ export default function App() {
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const nextHoleId = useRef(1);
   const [params, setParams] = useState<PrimitiveParameters>(initial);
+  const [storageReady, setStorageReady] = useState(false);
+  const [storageStatus, setStorageStatus] = useState('Cloud-Speicher wird verbunden …');
   const [holeDraft, setHoleDraft] = useState<{ x: number; y: number; diameter: number; depth: number | null }>({ x: 0, y: 0, diameter: 6, depth: null });
   const [threadSize, setThreadSize] = useState<ThreadSize>('M6');
   const [threadMode, setThreadMode] = useState<'external' | 'internal'>('external');
@@ -96,6 +99,39 @@ export default function App() {
   const modelOutOfDate = builtFigureJson !== null
     ? builtFigureJson !== figureJson
     : builtParams !== null && JSON.stringify(builtParams) !== JSON.stringify(params);
+
+  useEffect(() => {
+    let active = true;
+    loadLatestCadProject()
+      .then((project) => {
+        if (!active) return;
+        if (project?.document) {
+          const saved = project.document;
+          if (saved.params && typeof saved.params === 'object') setParams(saved.params as PrimitiveParameters);
+          if (saved.builtParams && typeof saved.builtParams === 'object') setBuiltParams(saved.builtParams as PrimitiveParameters);
+          if (typeof saved.figureJson === 'string') setFigureJson(saved.figureJson);
+          if (typeof saved.builtFigureJson === 'string' || saved.builtFigureJson === null) setBuiltFigureJson(saved.builtFigureJson);
+          if (typeof saved.constructionType === 'string') setConstructionType(saved.constructionType as typeof constructionType);
+          if (saved.construction && typeof saved.construction === 'object') setConstruction(saved.construction as typeof construction);
+          setStorageStatus('Letzter Cloud-Speicherstand geladen');
+        } else { setStorageStatus('Cloud-Speicher bereit'); }
+      })
+      .catch((error) => { if (active) setStorageStatus(error instanceof Error ? error.message : 'Cloud-Laden fehlgeschlagen'); })
+      .finally(() => { if (active) setStorageReady(true); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!storageReady) return;
+    const document: CadDocument = { params, builtParams, figureJson, builtFigureJson, constructionType, construction };
+    const timeout = window.setTimeout(() => {
+      setStorageStatus('Änderungen werden gespeichert …');
+      saveCadProject(document)
+        .then(() => setStorageStatus('In Supabase gespeichert'))
+        .catch((error) => setStorageStatus(error instanceof Error ? 'Speichern fehlgeschlagen: ' + error.message : 'Speichern fehlgeschlagen'));
+    }, 1200);
+    return () => window.clearTimeout(timeout);
+  }, [storageReady, params, builtParams, figureJson, builtFigureJson, constructionType, construction]);
 
   useEffect(() => {
     const c = new KernelClient((next, text) => { setStatus(next); setMessage(text); });
