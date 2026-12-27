@@ -496,7 +496,7 @@ ${aiDescription}`;
       const armX = -c.length / 2 + c.thickness / 2;
       const armZ = c.thickness / 2 + c.height / 2;
       addBox('base', 'Grundschenkel', c.length, c.width, c.thickness, 0, 0, 0);
-      addBox('arm', 'Winkelschenkel', c.thickness, c.width, c.height, armX, 0, armZ, { x: 0, y: -rad * 180 / Math.PI, z: 0 });
+      addBox('arm', 'Winkelschenkel', c.thickness, c.width, c.height, armX, 0, armZ - c.thickness * 0.15, { x: 0, y: -rad * 180 / Math.PI, z: 0 });
     } else if (constructionType === 'knob') {
       name = 'Griffknauf mit Befestigungszapfen';
       addCylinder('shaft', 'Befestigungszapfen', Math.max(4, c.thickness * 1.5), c.height, 0, 0, 0);
@@ -504,11 +504,13 @@ ${aiDescription}`;
     } else if (constructionType === 'grip') {
       name = 'Bügelgriff / Handtuchhalter';
       const plate = Math.max(5, c.thickness);
-      addBox('mount-left', 'Wandbefestigung links', c.diameter, plate, c.height, 0, -c.spacing / 2, 0);
-      addBox('mount-right', 'Wandbefestigung rechts', c.diameter, plate, c.height, 0, c.spacing / 2, 0);
-      addCylinder('bar', 'Griffstange', Math.max(6, c.thickness * 2), c.length, 0, 0, c.height / 2 + c.diameter / 2, { x: 90, y: 0, z: 0 });
-      addCylinder('cap-left', 'Endkappe links', c.diameter * 0.8, plate * 2, 0, -c.spacing / 2, c.height / 2 + c.diameter / 2, { x: 90, y: 0, z: 0 });
-      addCylinder('cap-right', 'Endkappe rechts', c.diameter * 0.8, plate * 2, 0, c.spacing / 2, c.height / 2 + c.diameter / 2, { x: 90, y: 0, z: 0 });
+      addBox('mount-left', 'Wandbefestigung links', c.diameter, plate, c.height, -c.spacing / 2, 0, 0);
+      addBox('mount-right', 'Wandbefestigung rechts', c.diameter, plate, c.height, c.spacing / 2, 0, 0);
+      addBox('standoff-left', 'Ausleger links', plate, c.width, plate, -c.spacing / 2, plate / 2 + c.width / 2, 0);
+      addBox('standoff-right', 'Ausleger rechts', plate, c.width, plate, c.spacing / 2, plate / 2 + c.width / 2, 0);
+      addCylinder('bar', 'Griffstange', Math.max(6, c.thickness * 2), c.length, 0, plate + c.width, 0, { x: 0, y: 90, z: 0 });
+      addCylinder('cap-left', 'Endkappe links', c.diameter * 0.8, plate * 2, -c.length / 2, plate + c.width, 0, { x: 0, y: 90, z: 0 });
+      addCylinder('cap-right', 'Endkappe rechts', c.diameter * 0.8, plate * 2, c.length / 2, plate + c.width, 0, { x: 0, y: 90, z: 0 });
     } else if (constructionType === 'clamp') {
       name = 'U-Klemme mit Klemmspindel';
       addBox('back', 'Klemmenrücken', c.length, c.width, c.thickness, 0, 0, -c.height / 2);
