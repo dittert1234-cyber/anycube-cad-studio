@@ -49,6 +49,7 @@ export async function loadLatestCadProject(): Promise<{ id: string; name: string
   );
   const project = rows[0] ?? null;
   if (project) localStorage.setItem(PROJECT_KEY, project.id);
+  else localStorage.removeItem(PROJECT_KEY);
   return project;
 }
 
@@ -64,9 +65,11 @@ export async function saveCadProject(document: CadDocument): Promise<void> {
   if (projectId) {
     await request(`cad_projects?id=eq.${encodeURIComponent(projectId)}`, token, {
       method: 'PATCH',
-      headers: { Prefer: 'return=minimal' },
+      headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ document, updated_at: new Date().toISOString() }),
     });
+    const verified = await request<Array<{ id: string }>>(`cad_projects?id=eq.${encodeURIComponent(projectId)}&select=id`, token);
+    if (!verified.length) { localStorage.removeItem(PROJECT_KEY); return saveCadProject(document); }
   } else {
     const created = await request<Array<{ id: string }>>('cad_projects', token, {
       method: 'POST',
