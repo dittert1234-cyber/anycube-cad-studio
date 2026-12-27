@@ -165,7 +165,8 @@ function validate(p: PrimitiveParameters) {
       if (p.height < pitch * 2) throw new Error(`Das Bauteil ist für ${p.thread.size} zu kurz. Mindestlänge: ${(pitch * 2).toFixed(2)} mm.`);
     } else {
       if (p.kind === 'sphere') throw new Error('Innengewinde sind nur in Quadern und Zylindern möglich.');
-      const depth = p.thread.depth ?? p.height;
+      const depth = threadDepth;
+    const startZ = threadStartZ;
       const x = p.thread.x ?? 0;
       const y = p.thread.y ?? 0;
       if (![depth, x, y].every(Number.isFinite) || depth < pitch * 2 || depth > p.height) throw new Error(`Die Gewindetiefe für ${p.thread.size} muss mindestens ${(pitch * 2).toFixed(2)} mm und höchstens ${p.height} mm betragen.`);
@@ -400,7 +401,12 @@ function create3MF(stl: ArrayBuffer): ArrayBuffer {
 
 function buildShape(p: PrimitiveParameters) {
   validate(p);
-  const threadConfig = p.thread?.mode === 'external' ? metricThreadConfig(p.thread.size, p.height, true, 0) : null;
+  const threadDepth = p.thread?.depth ?? p.height;
+  const threadStartZ = p.thread?.z ?? 0;
+  if (p.thread && (threadDepth <= 0 || threadDepth > p.height || threadStartZ < 0 || threadStartZ + threadDepth > p.height + 0.001)) {
+    throw new Error('Gewindetiefe und Gewindeposition müssen vollständig innerhalb der Bauteilhöhe liegen.');
+  }
+  const threadConfig = p.thread?.mode === 'external' ? metricThreadConfig(p.thread.size, threadDepth, true, 0) : null;
   let shape = p.kind === 'box'
     ? makeBaseBox(p.width, p.depth, p.height)
     : p.kind === 'cylinder'
@@ -418,7 +424,7 @@ function buildShape(p: PrimitiveParameters) {
   if (p.edgeTreatment === 'chamfer') shape = shape.chamfer(p.edgeAmount);
 
   if (threadConfig) {
-    const helicalThread = makeThread(threadConfig);
+    const helicalThread = makeThread(threadConfig).translate([0, 0, threadStartZ]);
     shape = shape.fuse(helicalThread);
   }
 
@@ -442,10 +448,10 @@ function buildShape(p: PrimitiveParameters) {
     const y = p.kind === 'box' ? p.depth / 2 + (p.thread.y ?? 0) : (p.thread.y ?? 0);
     const depth = p.thread.depth ?? p.height;
     const radius = Number(p.thread.size.slice(1)) / 2;
-    const bore = makeCylinder(radius, depth + 1, [x, y, -1], [0, 0, 1]);
+    const bore = makeCylinder(radius, depth + 1, [x, y, startZ - 1], [0, 0, 1]);
     shape = shape.cut(bore);
     const internalConfig = metricThreadConfig(p.thread.size, depth, false, 0);
-    const internalHelix = makeThread(internalConfig).translate([x, y, 0]);
+    const internalHelix = makeThread(internalConfig).translate([x, y, startZ]);
     shape = shape.fuse(internalHelix);
   }
 
