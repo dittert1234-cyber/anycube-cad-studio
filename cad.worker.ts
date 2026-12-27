@@ -468,8 +468,11 @@ scope.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
       const hollowText = p.hollow ? `; Hohlkörper mit ${p.hollow.wallThickness} mm Wandstärke${p.kind === 'sphere' ? '' : ` und ${p.hollow.bottomThickness} mm Bodenstärke (${p.hollow.openTop ? 'oben offen' : 'geschlossen'})`}` : '';
       resultMessage = `${label} als OpenCascade-Volumenkörper berechnet; ${holeText} berücksichtigt${blindText}${threadText}${hollowText}${booleanText}. STL, STEP und 3MF wurden erzeugt.`;
     }
-    const faces = extractCadFaces(shape);
+    // Mesh the complete B-Rep before asking individual faces for their
+    // triangulation. Replicad creates the OpenCascade face triangulations as
+    // part of STL meshing; before that, Face.triangulation() can return null.
     const stl = await shape.blobSTL({ binary: true, tolerance: 0.08, angularTolerance: 0.08 }).arrayBuffer();
+    const faces = extractCadFaces(shape);
     const step = await shape.blobSTEP().arrayBuffer();
     const threeMf = create3MF(stl);
     const response: CadWorkerResponse = {
