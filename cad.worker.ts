@@ -498,6 +498,19 @@ scope.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
     } else {
       const p = request.parameters;
       shape = buildShape(p);
+      const transform = request.transform;
+      const bounds = shape.boundingBox.bounds;
+      const center = shape.boundingBox.center;
+      const centerZ = (bounds[1][2] - bounds[0][2]) / 2;
+      shape = shape.translate([-center[0], -center[1], -bounds[0][2]]);
+      if (transform) {
+        if (!Number.isFinite(transform.scale) || transform.scale <= 0 || transform.scale > 100) throw new Error('Skalierung muss zwischen 0 und 100 liegen.');
+        if (transform.scale !== 1) shape = shape.scale(transform.scale, [0, 0, centerZ]);
+        if (transform.rotation[0]) shape = shape.rotate(transform.rotation[0], [0, 0, centerZ], [1, 0, 0]);
+        if (transform.rotation[1]) shape = shape.rotate(transform.rotation[1], [0, 0, centerZ], [0, 1, 0]);
+        if (transform.rotation[2]) shape = shape.rotate(transform.rotation[2], [0, 0, centerZ], [0, 0, 1]);
+        shape = shape.translate(transform.position);
+      }
       const label = p.kind === 'box' ? 'Quader' : p.kind === 'cylinder' ? 'Zylinder' : p.kind === 'sphere' ? 'Kugel' : 'Skizzen-Extrusion';
       const blindCount = p.holes.filter((hole) => hole.depth !== undefined).length;
       const holeText = p.holes.length === 1 ? '1 Bohrung' : `${p.holes.length} Bohrungen`;
