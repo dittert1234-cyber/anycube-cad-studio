@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
@@ -237,7 +237,7 @@ export default function App() {
     setParams((current) => ({ ...current, [key]: value }));
   }, []);
 
-  const sketchCoordinates = (event: React.PointerEvent<SVGSVGElement>): [number, number] => {
+  const sketchCoordinates = (event: PointerEvent<SVGSVGElement>): [number, number] => {
     const rect = event.currentTarget.getBoundingClientRect();
     const px = ((event.clientX - rect.left) / rect.width) * 320;
     const py = ((event.clientY - rect.top) / rect.height) * 320;
@@ -258,8 +258,8 @@ export default function App() {
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     sketchDrawingRef.current = true;
-    if (sketchTool === 'freehand') update('sketchPoints', []);
-    appendSketchPoint(sketchCoordinates(event), true);
+    if (sketchTool === 'freehand') update('sketchPoints', [sketchCoordinates(event)]);
+    else appendSketchPoint(sketchCoordinates(event), true);
   };
   const continueSketchStroke = (event: React.PointerEvent<SVGSVGElement>) => {
     if (!sketchDrawingRef.current || sketchTool !== 'freehand') return;
