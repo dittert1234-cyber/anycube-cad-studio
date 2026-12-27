@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
+import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import { KernelClient } from './kernelClient';
 import type { BooleanDefinition, CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters, ThreadSize } from './kernelTypes';
 import { validateFigureCadDocument, type FigureCadDocument } from './figureTypes';
@@ -20,6 +24,8 @@ export default function App() {
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const meshRef = useRef<THREE.Mesh | null>(null);
+  const importedObjectRef = useRef<THREE.Object3D | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const nextHoleId = useRef(1);
   const [params, setParams] = useState<PrimitiveParameters>(initial);
   const [holeDraft, setHoleDraft] = useState<{ x: number; y: number; diameter: number; depth: number | null }>({ x: 0, y: 0, diameter: 6, depth: null });
@@ -33,6 +39,7 @@ export default function App() {
   const [stl, setStl] = useState<ArrayBuffer | null>(null);
   const [step, setStep] = useState<ArrayBuffer | null>(null);
   const [threeMf, setThreeMf] = useState<ArrayBuffer | null>(null);
+  const [importStatus, setImportStatus] = useState('Noch keine Datei importiert.');
   const [builtParams, setBuiltParams] = useState<PrimitiveParameters | null>(null);
   const [figureJson, setFigureJson] = useState('');
   const [builtFigureJson, setBuiltFigureJson] = useState<string | null>(null);
@@ -135,6 +142,73 @@ export default function App() {
     controlsRef.current.target.set(0, 0, 0);
     controlsRef.current.update();
   }, [stl]);
+
+  const importFile = async (file: File) => {
+    const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+    try {
+      let object: THREE.Object3D;
+      if (extension === 'stl') {
+        const geometry = new STLLoader().parse(await file.arrayBuffer());
+        geometry.computeVertexNormals();
+        object = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#91cbd4', metalness: 0.15, roughness: 0.45 }));
+      } else if (extension === '3mf') {
+        object = new ThreeMFLoader().parse(await file.arrayBuffer());
+      } else if (extension === 'obj') {
+        object = new OBJLoader().parse(await file.text());
+      } else if (extension === 'glb' || extension === 'gltf') {
+        object = await new Promise<THREE.Object3D>((resolve, reject) => {
+          new GLTFLoader().parse(await file.arrayBuffer(), '', (gltf) => resolve(gltf.scene), reject);
+        });
+      } else if (extension === 'svg') {
+        const parsed = new SVGLoader().parse(await file.text());
+        const group = new THREE.Group();
+        for (const path of parsed.paths) {
+          for (const shape of SVGLoader.createShapes(path)) {
+            group.add(new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({ color: path.color === 'none' ? '#91cbd4' : path.color, side: THREE.DoubleSide })));
+          }
+        }
+        group.scale.set(0.2, -0.2, 0.2);
+        object = group;
+      } else if (['png', 'jpg', 'jpeg', 'webp'].includes(extension)) {
+        const url = URL.createObjectURL(file);
+        const texture = await new THREE.TextureLoader().loadAsync(url);
+        const image = texture.image as HTMLImageElement;
+        object = new THREE.Mesh(new THREE.PlaneGeometry(100 * image.width / Math.max(image.height, 1), 100), new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide }));
+        object.userData.objectUrl = url;
+      } else {
+        throw new Error('Format noch nicht unterstützt. Verfügbar: STL, 3MF, OBJ, GLB, GLTF, SVG, PNG, JPG und WEBP. STEP, IGES und DXF folgen.');
+      }
+      const previous = importedObjectRef.current;
+      if (previous && sceneRef.current) {
+        sceneRef.current.remove(previous);
+        previous.traverse((node) => {
+          const mesh = node as THREE.Mesh;
+          if (mesh.geometry) mesh.geometry.dispose();
+          if (Array.isArray(mesh.material)) mesh.material.forEach((material) => material.dispose());
+          else if (mesh.material) mesh.material.dispose();
+        });
+      }
+      importedObjectRef.current = object;
+      sceneRef.current?.add(object);
+      const bounds = new THREE.Box3().setFromObject(object);
+      const size = bounds.getSize(new THREE.Vector3());
+      const center = bounds.getCenter(new THREE.Vector3());
+      object.position.sub(center);
+      const radius = Math.max(size.length() / 2, 10);
+      if (cameraRef.current && controlsRef.current) {
+        cameraRef.current.position.set(radius * 2.2, radius * 1.8, radius * 2.4);
+        cameraRef.current.near = Math.max(radius / 100, 0.01);
+        cameraRef.current.far = radius * 100;
+        cameraRef.current.updateProjectionMatrix();
+        controlsRef.current.target.set(0, 0, 0);
+        controlsRef.current.update();
+      }
+      setImportStatus(`${file.name} importiert. Mesh-/Referenzimport, noch kein parametrischer B-Rep-Körper.`);
+      setMessage(`Importiert: ${file.name}`);
+    } catch (error) {
+      setImportStatus(error instanceof Error ? error.message : 'Import fehlgeschlagen.');
+    }
+  };
 
   const update = useCallback(<K extends keyof PrimitiveParameters,>(key: K, value: PrimitiveParameters[K]) => {
     setParams((current) => ({ ...current, [key]: value }));
@@ -502,9 +576,18 @@ ${aiDescription}`;
       </aside>
       <section className="viewport-panel">
         <div className="viewport-head"><div><b>{names[params.kind]}</b><span> · OpenCascade B-Rep</span></div><span className="unit-tag">{modelOutOfDate ? 'Änderungen noch nicht berechnet' : 'Einheit: mm'}</span></div>
-        <div className="viewport" ref={viewportRef}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
+        <div className="viewport" ref={viewportRef} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file) void importFile(file); }}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
         <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL, STEP oder 3MF exportierst.' : message)}</p></div>
       </section>
+      <aside className="panel info-panel">
+        <p className="eyebrow">DATEIEN · IMPORT</p>
+        <h2>Modell importieren</h2>
+        <p className="small-note">Datei auswählen oder per Drag & Drop in den 3D-Arbeitsbereich ziehen.</p>
+        <input ref={importInputRef} type="file" accept=".stl,.3mf,.obj,.glb,.gltf,.svg,.png,.jpg,.jpeg,.webp" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file) void importFile(file); event.currentTarget.value = ''; }} />
+        <button className="tool ai-action" onClick={() => importInputRef.current?.click()}>Datei auswählen</button>
+        <p className="small-note" role="status">{importStatus}</p>
+        <p className="small-note">Aktuell: STL, 3MF, OBJ, GLB, GLTF, SVG, PNG, JPG und WEBP. Meshes/Bilder sind Vorschau- bzw. Referenzdaten, keine automatisch parametrischen CAD-Körper. STEP, IGES und DXF benötigen noch eigene Importer.</p>
+      </aside>
       <aside className="panel info-panel"><p className="eyebrow">MODELLINFORMATIONEN</p><h2>Aktive Funktionen</h2><ul><li>OpenCascade / Replicad als echter CAD-Kern</li><li>Parametrische Grundkörper: Quader, Zylinder, Kugel und 2D-Skizzen</li><li>Geschlossene 2D-Profile mit echter 3D-Extrusion</li><li>Zweiter Körper mit boolescher Vereinigung, Differenz und Schnittmenge</li><li>Abrundung und Fase an geeigneten Kanten von Quadern, Zylindern und extrudierten Profilen</li><li>Bis zu 32 frei positionierte Durchgangsbohrungen</li><li>ISO-Metrik-Außen- und Innengewinde M3 bis M12 als echte Helix</li><li>Durchgangs- und Sacklochbohrungen mit einstellbarer Tiefe</li><li>Hohlkörper mit einstellbarer Wand-, Boden- und Deckelstärke</li><li>Automatische Prüfung von Randabständen und Überschneidungen</li><li>Interaktive 3D-Vorschau mit Drehen und Zoomen</li><li>STL-, STEP- und 3MF-Export für den 3D-Druck</li></ul><div className="note">Die Geometrie wird im Web Worker berechnet. Bohrungen werden als echte boolesche Volumenoperationen erzeugt.</div><div className="note warning">Sacklochgewinde, Baugruppen und weiterführende KI-Konstruktion folgen in weiteren Ausbaustufen.</div></aside>
     </div>
   </main>;
