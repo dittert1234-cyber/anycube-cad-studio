@@ -39,7 +39,8 @@ export default function AuthGate({ children }: PropsWithChildren) {
         const old = JSON.parse(raw) as Session;
         let current = old;
         if (old.expires_at && old.expires_at * 1000 < Date.now() + 30_000) {
-          current = await authRequest('token?grant_type=refresh_token', { refresh_token: old.refresh_token });
+          const refreshed = await authRequest('token?grant_type=refresh_token', { refresh_token: old.refresh_token });
+          current = { ...refreshed, expires_at: Math.floor(Date.now() / 1000) + (refreshed.expires_in || 3600) } as Session;
           saveSession(current);
         }
         const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
