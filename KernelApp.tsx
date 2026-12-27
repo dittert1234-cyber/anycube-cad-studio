@@ -347,14 +347,51 @@ export default function App() {
 
   const checkWaveSpeedResult = async () => {
     if (!waveSpeedId || waveSpeedBusy) return;
-    setWaveSpeedBusy(true); setWaveSpeedStatus('Ergebnis wird abgefragt …');
+    setWaveSpeedBusy(true); setWaveSpeedStatus('WaveSpeed-Auftrag wird geprüft …');
     try {
-      const data = await waveSpeedRequest({ action: 'result', id: waveSpeedId });
-      setWaveSpeedDetails(JSON.stringify(data, null, 2));
-      const statusText = data.status || data.data?.status || 'Antwort erhalten';
-      setWaveSpeedStatus(`WaveSpeed-Status: ${statusText}. Die vollständige Rückgabe steht darunter.`);
+      // Poll until the prediction is complete, failed, or reaches the 15-minute safety limit.
+      const started = Date.now();
+      let result: any = null;
+      while (Date.now() - started < 15 * 60 * 1000) {
+        result = await waveSpeedRequest({ action: 'result', id: waveSpeedId }) as any;
+        setWaveSpeedDetails(JSON.stringify(result, null, 2));
+        const payload = result?.data ?? result;
+        const state = String(payload?.status ?? result?.status ?? '').toLowerCase();
+        if (['completed', 'succeeded', 'success', 'done'].includes(state)) break;
+        if (['failed', 'error', 'cancelled', 'canceled'].includes(state)) {
+          throw new Error(payload?.error || result?.error || `WaveSpeed-Auftrag fehlgeschlagen: ${state}`);
+        }
+        setWaveSpeedStatus(`3D-Modell wird erstellt (Status: ${state || 'in Bearbeitung'}). Nächste Prüfung in 5 Sekunden …`);
+        await new Promise((resolve) => window.setTimeout(resolve, 5000));
+      }
+      if (!result || Date.now() - started >= 15 * 60 * 1000) {
+        setWaveSpeedStatus('Die Erstellung dauert länger. Du kannst die Statusprüfung erneut starten.');
+        return;
+      }
+      const payload = result?.data ?? result;
+      const urls: string[] = [];
+      const collect = (value: unknown, key = '') => {
+        if (typeof value === 'string' && /^https:\/\//i.test(value) && /(output|url|glb|model|file)/i.test(key)) urls.push(value);
+        else if (Array.isArray(value)) value.forEach((item) => collect(item, key));
+        else if (value && typeof value === 'object') Object.entries(value as Record<string, unknown>).forEach(([childKey, child]) => collect(child, childKey));
+      };
+      collect(payload);
+      const modelUrl = urls.find((url) => /\.glb(?:\?|$)/i.test(url)) ?? urls[0];
+      if (!modelUrl) throw new Error('WaveSpeed meldet Fertigstellung, liefert aber keine erkennbare Modelldatei. Technische Antwort bitte prüfen.');
+      setWaveSpeedStatus('Modell fertig. Datei wird heruntergeladen und in Anycube geöffnet …');
+      const response = await fetch(modelUrl);
+      if (!response.ok) throw new Error(`Modelldatei konnte nicht geladen werden (HTTP ${response.status}).`);
+      const blob = await response.blob();
+      const file = new File([blob], `anycube-wavespeed-${waveSpeedId}.glb`, { type: 'model/gltf-binary' });
+      const localUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = localUrl; anchor.download = file.name; anchor.style.display = 'none';
+      document.body.appendChild(anchor); anchor.click(); anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(localUrl), 60000);
+      await importFile(file);
+      setWaveSpeedStatus('Fertig: GLB-Datei wurde heruntergeladen und in die 3D-Arbeitsfläche importiert. Für den 3D-Druck bitte anschließend Geometrie prüfen und als STL/3MF exportieren.');
     } catch (error) {
-      setWaveSpeedStatus(error instanceof Error ? error.message : 'Abfrage fehlgeschlagen.');
+      setWaveSpeedStatus(error instanceof Error ? error.message : 'Abfrage oder Download fehlgeschlagen.');
     } finally { setWaveSpeedBusy(false); }
   };
 
