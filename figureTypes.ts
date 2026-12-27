@@ -128,7 +128,7 @@ export function validateFigureCadDocument(input: unknown): FigureValidationResul
         if (!validSizes.includes(String(thread.size))) errors.push(prefix + 'Unbekannte Gewindegröße.');
         if (!isFiniteNumber(thread.depth) || thread.depth < (pitch ? pitch * 2 : 0) || !isFiniteNumber(thread.startZ) || thread.startZ < 0 || !isFiniteNumber(thread.clearance) || thread.clearance < 0 || thread.clearance > 0.5) errors.push(prefix + 'Gewindetiefe, Startposition oder Spiel sind ungültig.');
         if (isRecord(dimensions) && isFiniteNumber(dimensions.height) && isFiniteNumber(thread.depth) && isFiniteNumber(thread.startZ) && thread.startZ + thread.depth > dimensions.height + 0.001) errors.push(prefix + 'Das Gewinde liegt außerhalb der Bauteilhöhe.');
-        if (thread.mode === 'external' && isRecord(dimensions) && isFiniteNumber(dimensions.diameter) && isFiniteNumber(thread.size) === false && validSizes.includes(String(thread.size)) && Math.abs(dimensions.diameter - Number(String(thread.size).slice(1))) > 0.001) errors.push(prefix + 'Der Außendurchmesser muss dem Nenndurchmesser des Gewindes entsprechen.');
+        if (thread.mode === 'external' && isRecord(dimensions) && isFiniteNumber(dimensions.diameter) && validSizes.includes(String(thread.size)) && Math.abs(dimensions.diameter - Number(String(thread.size).slice(1))) > 0.001) errors.push(prefix + 'Der Außendurchmesser muss dem Nenndurchmesser des Gewindes entsprechen.');
       }
     }
 
