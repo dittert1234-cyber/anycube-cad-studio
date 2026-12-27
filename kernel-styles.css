@@ -70,3 +70,10 @@
 .construction-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
 .construction-grid .field-label{width:auto;margin:8px 0}
 .construction-grid input,.construction-grid select{min-width:0}
+
+.face-selection{display:flex;flex-wrap:wrap;gap:7px 14px;align-items:center;margin-top:12px;padding:10px 12px;border:1px solid #354957;border-radius:8px;background:#17232d;color:#a8bac5;font-size:12px}
+.face-selection.active{border:2px solid #ffb52e;background:#342b1b;color:#fff0d0}
+.face-selection b{color:#ffbd45}
+.face-selection span{display:inline-block}
+.face-selection small{flex-basis:100%;color:#e1c99b;line-height:1.45}
+.viewport canvas{cursor:crosshair}
