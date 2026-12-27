@@ -62,6 +62,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Build app for browser tests
+        run: npm run build
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Test CAD kernel in a real browser
