@@ -221,11 +221,27 @@ function buildFigure(input: unknown) {
   const separateShapes: any[] = [];
   for (const part of document.parts) {
     const d = part.dimensions;
+    const thread = part.thread ?? null;
+    const threadRadius = thread ? Number(thread.size.slice(1)) / 2 : 0;
     let shape = part.kind === 'box'
       ? makeBaseBox(d.width!, d.depth!, d.height!).translate([-d.width! / 2, -d.depth! / 2, -d.height! / 2])
       : part.kind === 'cylinder'
-        ? makeCylinder(d.diameter! / 2, d.height!).translateZ(-d.height! / 2)
+        ? makeCylinder(thread?.mode === 'external' ? Math.max(0.1, d.diameter! / 2 - thread.clearance) : d.diameter! / 2, d.height!).translateZ(-d.height! / 2)
         : makeSphere(d.diameter! / 2);
+    if (thread) {
+      const threadZ = thread.startZ - d.height! / 2;
+      if (thread.mode === 'external') {
+        const config = metricThreadConfig(thread.size, thread.depth, true, 0);
+        const helix = makeThread(config).translate([0, 0, threadZ]);
+        shape = shape.fuse(helix);
+      } else {
+        const bore = makeCylinder(threadRadius + thread.clearance, thread.depth + 1, [0, 0, threadZ - 0.5], [0, 0, 1]);
+        shape = shape.cut(bore);
+        const config = metricThreadConfig(thread.size, thread.depth, false, 0);
+        const helix = makeThread(config).translate([0, 0, threadZ]);
+        shape = shape.fuse(helix);
+      }
+    }
     // Rotate around the part's local origin, then move it into figure coordinates.
     if (part.rotation.x) shape = shape.rotate(part.rotation.x, [0, 0, 0], [1, 0, 0]);
     if (part.rotation.y) shape = shape.rotate(part.rotation.y, [0, 0, 0], [0, 1, 0]);
