@@ -156,8 +156,9 @@ export default function App() {
       } else if (extension === 'obj') {
         object = new OBJLoader().parse(await file.text());
       } else if (extension === 'glb' || extension === 'gltf') {
+        const gltfData = await file.arrayBuffer();
         object = await new Promise<THREE.Object3D>((resolve, reject) => {
-          new GLTFLoader().parse(await file.arrayBuffer(), '', (gltf) => resolve(gltf.scene), reject);
+          new GLTFLoader().parse(gltfData, '', (gltf) => resolve(gltf.scene), reject);
         });
       } else if (extension === 'svg') {
         const parsed = new SVGLoader().parse(await file.text());
@@ -189,6 +190,11 @@ export default function App() {
         });
       }
       importedObjectRef.current = object;
+      setStl(null);
+      setStep(null);
+      setThreeMf(null);
+      setBuiltParams(null);
+      setBuiltFigureJson(null);
       sceneRef.current?.add(object);
       const bounds = new THREE.Box3().setFromObject(object);
       const size = bounds.getSize(new THREE.Vector3());
