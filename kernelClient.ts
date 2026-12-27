@@ -1,4 +1,4 @@
-import type { CadKernelStatus, CadWorkerCommand, CadWorkerResponse, PrimitiveParameters } from './kernelTypes';
+import type { CadKernelStatus, CadWorkerCommand, CadWorkerResponse, ModelTransform, PrimitiveParameters } from './kernelTypes';
 import type { FigureCadDocument } from './figureTypes';
 
 export class KernelClient {
@@ -42,7 +42,7 @@ export class KernelClient {
   }
 
   initialize() { return this.send({ type: 'initialize' }); }
-  createPrimitive(parameters: PrimitiveParameters) { return this.send({ type: 'create-primitive', parameters }); }
+  createPrimitive(parameters: PrimitiveParameters, transform?: ModelTransform) { return this.send({ type: 'create-primitive', parameters, transform }); }
   createFigure(document: FigureCadDocument) { return this.send({ type: 'create-figure', document }); }
 
   dispose() {
