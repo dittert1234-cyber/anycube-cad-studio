@@ -435,8 +435,13 @@ function buildShape(p: PrimitiveParameters) {
       const cavity = makeBaseBox(p.width - wallThickness * 2, p.depth - wallThickness * 2, cavityHeight).translate([wallThickness, wallThickness, bottomThickness]);
       shape = shape.cut(cavity);
     } else if (p.kind === 'cylinder') {
-      const cavityHeight = openTop ? p.height - bottomThickness + 1 : p.height - bottomThickness * 2;
-      const cavity = makeCylinder((threadConfig?.radius ?? p.diameter / 2) - wallThickness, cavityHeight, [0, 0, bottomThickness], [0, 0, 1]);
+      // With an internal thread, stop the main cavity at the thread shoulder.
+      // The smaller threaded bore is cut separately above this shoulder.
+      const threadedNeck = p.thread?.mode === 'internal';
+      const cavityTop = threadedNeck ? threadStartZ : (openTop ? p.height + 1 : p.height - bottomThickness);
+      const cavityHeight = cavityTop - bottomThickness;
+      if (cavityHeight <= 0) throw new Error('Die Gewindeposition lässt keinen ausreichenden Innenraum für den Hohlkörper übrig.');
+      const cavity = makeCylinder((p.diameter / 2) - wallThickness, cavityHeight, [0, 0, bottomThickness], [0, 0, 1]);
       shape = shape.cut(cavity);
     } else {
       shape = shape.cut(makeSphere(p.diameter / 2 - wallThickness));
