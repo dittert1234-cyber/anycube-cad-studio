@@ -179,15 +179,35 @@ export default function App() {
       } else {
         throw new Error('Format noch nicht unterstützt. Verfügbar: STL, 3MF, OBJ, GLB, GLTF, SVG, PNG, JPG und WEBP. STEP, IGES und DXF folgen.');
       }
-      const previous = importedObjectRef.current;
-      if (previous && sceneRef.current) {
-        sceneRef.current.remove(previous);
-        previous.traverse((node) => {
+      // Import ersetzt immer den kompletten bisherigen Arbeitsbereich-Körper.
+      // Dazu gehört sowohl ein vorheriger Dateiimport als auch das zuletzt
+      // vom CAD-Kern erzeugte Modell (meshRef).
+      const disposeObject = (root: THREE.Object3D) => {
+        root.traverse((node) => {
           const mesh = node as THREE.Mesh;
-          if (mesh.geometry) mesh.geometry.dispose();
-          if (Array.isArray(mesh.material)) mesh.material.forEach((material) => material.dispose());
-          else if (mesh.material) mesh.material.dispose();
+          if (!mesh.isMesh) return;
+          mesh.geometry?.dispose();
+          const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+          materials.forEach((material) => {
+            // Texturen ebenfalls freigeben, damit wiederholte Importe keinen Speicher aufbauen.
+            Object.values(material).forEach((value) => {
+              if (value instanceof THREE.Texture) value.dispose();
+            });
+            material.dispose();
+          });
         });
+      };
+      if (sceneRef.current) {
+        if (meshRef.current) {
+          sceneRef.current.remove(meshRef.current);
+          disposeObject(meshRef.current);
+          meshRef.current = null;
+        }
+        if (importedObjectRef.current) {
+          sceneRef.current.remove(importedObjectRef.current);
+          disposeObject(importedObjectRef.current);
+          importedObjectRef.current = null;
+        }
       }
       importedObjectRef.current = object;
       setStl(null);
