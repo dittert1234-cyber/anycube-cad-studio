@@ -536,8 +536,8 @@ ${aiDescription}`;
 
   return <main className="app-shell">
     <header className="topbar">
-      <a className="brand" href="./" aria-label="Zur bisherigen Anycube-Oberfläche"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · KERNEL 1.9</small></span></a>
-      <div className="top-actions"><span className={`status ${status}`}><i />{status === 'ready' ? 'OpenCascade bereit' : status === 'error' ? 'Kernel-Fehler' : 'Initialisierung'}</span><a className="button button-quiet" href="./">Zur bisherigen Oberfläche</a></div>
+      <a className="brand" href="./" aria-label="Anycube CAD Studio Startseite"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · 2.0</small></span></a>
+      <div className="top-actions"><span className={`status ${status}`}><i />{status === 'ready' ? 'OpenCascade bereit' : status === 'error' ? 'Kernel-Fehler' : 'Initialisierung'}</span></div>
     </header>
     <div className="workspace">
       <aside className="panel">
