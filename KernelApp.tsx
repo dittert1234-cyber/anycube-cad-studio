@@ -628,6 +628,7 @@ export default function App() {
       setStep(bodyResult.step);
       setThreeMf(bodyResult.threeMf);
       setBuiltParams(body);
+      setParams(body);
       setBuiltFigureJson(null);
       setCadFaces(bodyResult.faces ?? []);
       setCadEdges(bodyResult.edges ?? []);
@@ -645,13 +646,13 @@ export default function App() {
     }
   };
 
-  const download = (data: ArrayBuffer | null, extension: 'stl' | 'step' | '3mf') => {
+  const download = (data: ArrayBuffer | null, extension: 'stl' | 'step' | '3mf', fileBase?: string) => {
     if (!data) return;
     const mime = extension === 'stl' ? 'model/stl' : extension === 'step' ? 'application/step' : 'application/vnd.ms-package.3dmanufacturing-3dmodel+xml';
     const url = URL.createObjectURL(new Blob([data], { type: mime }));
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `anycube-${params.kind}.${extension}`;
+    anchor.download = `${fileBase ?? `anycube-${params.kind}`}.${extension}`;
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
@@ -994,9 +995,9 @@ ${aiDescription}`;
         <button className="tool add-hole" disabled={spardoseBusy || busy || status !== 'ready'} onClick={() => void createSpardose()}>{spardoseBusy ? 'Spardose wird berechnet …' : 'Spardose + passenden Deckel erstellen'}</button>
         <p className="small-note">{spardoseStatus}</p>
         <div className="export-row">
-          <button className="tool" disabled={!spardoseLidStl} onClick={() => download(spardoseLidStl, 'stl')}>Deckel STL</button>
-          <button className="tool" disabled={!spardoseLidStep} onClick={() => download(spardoseLidStep, 'step')}>Deckel STEP</button>
-          <button className="tool" disabled={!spardoseLid3mf} onClick={() => download(spardoseLid3mf, '3mf')}>Deckel 3MF</button>
+          <button className="tool" disabled={!spardoseLidStl} onClick={() => download(spardoseLidStl, 'stl', 'anycube-spardose-deckel')}>Deckel STL</button>
+          <button className="tool" disabled={!spardoseLidStep} onClick={() => download(spardoseLidStep, 'step', 'anycube-spardose-deckel')}>Deckel STEP</button>
+          <button className="tool" disabled={!spardoseLid3mf} onClick={() => download(spardoseLid3mf, '3mf', 'anycube-spardose-deckel')}>Deckel 3MF</button>
         </div>
         <div className="section-rule" /><p className="eyebrow">METRISCHE GEWINDE · NEU</p>
         <p className="small-note">Erzeugt echte schraubenförmige ISO-Metrik-Außen- und Innengewinde als 3D-Volumengeometrie. Außengewinde auf Zylindern, Innengewinde in Quadern und Zylindern.</p>
