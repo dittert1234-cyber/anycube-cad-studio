@@ -23,8 +23,36 @@ export default function App() {
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
-  const meshRef = useRef<THREE.Mesh | null>(null);
-  const importedObjectRef = useRef<THREE.Object3D | null>(null);
+  // Exactly one visible model is allowed in the viewport, regardless of whether
+  // it came from the OpenCascade kernel or from a file import.
+  const activeModelRef = useRef<THREE.Object3D | null>(null);
+  const disposeThreeObject = (root: THREE.Object3D) => {
+    root.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry?.dispose();
+      const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+      materials.forEach((material) => {
+        Object.values(material).forEach((value) => {
+          if (value instanceof THREE.Texture) value.dispose();
+        });
+        material.dispose();
+      });
+    });
+  };
+  const replaceActiveModel = (next: THREE.Object3D | null) => {
+    const scene = sceneRef.current;
+    const previous = activeModelRef.current;
+    if (previous) {
+      scene?.remove(previous);
+      disposeThreeObject(previous);
+      activeModelRef.current = null;
+    }
+    if (next) {
+      activeModelRef.current = next;
+      scene?.add(next);
+    }
+  };
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const nextHoleId = useRef(1);
   const [params, setParams] = useState<PrimitiveParameters>(initial);
@@ -104,26 +132,21 @@ export default function App() {
       observer.disconnect();
       controls.dispose();
       renderer.dispose();
-      if (meshRef.current) {
-        meshRef.current.geometry.dispose();
-        (meshRef.current.material as THREE.Material).dispose();
+      if (activeModelRef.current) {
+        disposeThreeObject(activeModelRef.current);
+        activeModelRef.current = null;
       }
       host.removeChild(renderer.domElement);
       sceneRef.current = null;
       cameraRef.current = null;
       rendererRef.current = null;
       controlsRef.current = null;
-      meshRef.current = null;
     };
   }, []);
 
   useEffect(() => {
-    if (meshRef.current && sceneRef.current) {
-      sceneRef.current.remove(meshRef.current);
-      meshRef.current.geometry.dispose();
-      (meshRef.current.material as THREE.Material).dispose();
-      meshRef.current = null;
-    }
+    // A null export buffer means no new CAD preview; imports manage replacement
+    // synchronously and must not be removed by this effect.
     if (!stl || !sceneRef.current || !cameraRef.current || !controlsRef.current) return;
     const loader = new STLLoader();
     const geometry = loader.parse(stl.slice(0));
@@ -134,8 +157,7 @@ export default function App() {
     geometry.computeBoundingSphere();
     const center = geometry.boundingSphere?.center ?? new THREE.Vector3();
     mesh.position.sub(center);
-    meshRef.current = mesh;
-    sceneRef.current.add(mesh);
+    replaceActiveModel(mesh);
     const radius = Math.max(geometry.boundingSphere?.radius ?? 50, 10);
     cameraRef.current.position.set(radius * 2.2, radius * 1.8, radius * 2.4);
     cameraRef.current.near = Math.max(radius / 100, 0.01);
@@ -181,43 +203,14 @@ export default function App() {
       } else {
         throw new Error('Format noch nicht unterstützt. Verfügbar: STL, 3MF, OBJ, GLB, GLTF, SVG, PNG, JPG und WEBP. STEP, IGES und DXF folgen.');
       }
-      // Import ersetzt immer den kompletten bisherigen Arbeitsbereich-Körper.
-      // Dazu gehört sowohl ein vorheriger Dateiimport als auch das zuletzt
-      // vom CAD-Kern erzeugte Modell (meshRef).
-      const disposeObject = (root: THREE.Object3D) => {
-        root.traverse((node) => {
-          const mesh = node as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          mesh.geometry?.dispose();
-          const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
-          materials.forEach((material) => {
-            // Texturen ebenfalls freigeben, damit wiederholte Importe keinen Speicher aufbauen.
-            Object.values(material).forEach((value) => {
-              if (value instanceof THREE.Texture) value.dispose();
-            });
-            material.dispose();
-          });
-        });
-      };
-      if (sceneRef.current) {
-        if (meshRef.current) {
-          sceneRef.current.remove(meshRef.current);
-          disposeObject(meshRef.current);
-          meshRef.current = null;
-        }
-        if (importedObjectRef.current) {
-          sceneRef.current.remove(importedObjectRef.current);
-          disposeObject(importedObjectRef.current);
-          importedObjectRef.current = null;
-        }
-      }
-      importedObjectRef.current = object;
+      // File imports and OpenCascade previews share one viewport model slot.
+      // Replacing either source always removes and disposes the previous object.
+      replaceActiveModel(object);
       setStl(null);
       setStep(null);
       setThreeMf(null);
       setBuiltParams(null);
       setBuiltFigureJson(null);
-      sceneRef.current?.add(object);
       const bounds = new THREE.Box3().setFromObject(object);
       const size = bounds.getSize(new THREE.Vector3());
       const center = bounds.getCenter(new THREE.Vector3());
