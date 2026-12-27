@@ -73,6 +73,8 @@ export default function App() {
   const [constructionType, setConstructionType] = useState<'angle' | 'knob' | 'grip' | 'clamp' | 'towel'>('angle');
   const [construction, setConstruction] = useState({ length: 80, width: 30, height: 50, thickness: 5, angle: 90, diameter: 24, spacing: 100, gap: 25 });
   const [builtFigureJson, setBuiltFigureJson] = useState<string | null>(null);
+  const [build123dUrl, setBuild123dUrl] = useState('');
+  const [build123dStatus, setBuild123dStatus] = useState('Noch nicht verbunden.');
   const modelOutOfDate = builtFigureJson !== null
     ? builtFigureJson !== figureJson
     : builtParams !== null && JSON.stringify(builtParams) !== JSON.stringify(params);
@@ -473,6 +475,52 @@ ${aiDescription}`;
   };
 
 
+  const createFigureWithBuild123d = async () => {
+    if (busy) return;
+    try {
+      const normalized = figureJson.trim().replace(/^\\x60{3}(?:json)?\\s*/i, '').replace(/\\s*\\x60{3}$/, '');
+      const parsed: unknown = JSON.parse(normalized);
+      const validation = validateFigureCadDocument(parsed);
+      if (!validation.valid) throw new Error(validation.errors.join(' '));
+      const document = validation.document;
+      if (!build123dUrl.trim()) throw new Error('Bitte zuerst die Render-Server-Adresse eintragen.');
+      setBusy(true); setOperationError(null); setBuild123dStatus('build123d berechnet das Modell …');
+      const response = await fetch(build123dUrl.trim().replace(/\\/$/, '') + '/model', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ schema: 'anycube.build123d', version: 1, name: document.name, units: 'mm',
+          parts: document.parts.map((part) => ({
+            id: part.id, kind: part.kind,
+            dimensions: part.kind === 'box' ? [part.dimensions.width, part.dimensions.depth, part.dimensions.height] :
+              part.kind === 'cylinder' ? [part.dimensions.diameter, part.dimensions.diameter, part.dimensions.height] :
+              [part.dimensions.diameter, part.dimensions.diameter, part.dimensions.diameter],
+            position: [part.position.x, part.position.y, part.position.z],
+          }))
+        }),
+      });
+      if (!response.ok) throw new Error('build123d-Server: ' + (await response.text()).slice(0, 500));
+      const result = await response.json() as { stl_base64: string; step_base64: string; part_count: number; engine: string };
+      const decode = (encoded: string) => { const binary = atob(encoded); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i); return bytes.buffer; };
+      setStl(decode(result.stl_base64)); setStep(decode(result.step_base64)); setThreeMf(null);
+      setBuiltParams(null); setBuiltFigureJson(figureJson);
+      setBuild123dStatus('Erfolgreich: ' + result.part_count + ' Teile mit ' + result.engine + ' erzeugt.');
+      setMessage('Figur aus build123d geladen. STL und STEP sind verfügbar.');
+      setAiNotice('build123d-Modell erfolgreich erstellt. Drehungen und Union-Verbindungen werden in diesem Prototyp noch nicht verarbeitet.');
+    } catch (error) { const text = error instanceof Error ? error.message : String(error); setBuild123dStatus('Fehler: ' + text); setOperationError(text); }
+    finally { setBusy(false); }
+  };
+
+  const testBuild123dConnection = async () => {
+    try {
+      if (!build123dUrl.trim()) throw new Error('Bitte die Render-Server-Adresse eintragen.');
+      setBuild123dStatus('Verbindung wird geprüft …');
+      const response = await fetch(build123dUrl.trim().replace(/\\/$/, '') + '/health');
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const result = await response.json() as { status?: string; engine?: string; version?: string };
+      if (result.status !== 'ok' || result.engine !== 'build123d') throw new Error('Unerwartete Serverantwort.');
+      setBuild123dStatus('Verbunden: ' + result.engine + ' ' + (result.version ?? ''));
+    } catch (error) { setBuild123dStatus('Verbindung fehlgeschlagen: ' + (error instanceof Error ? error.message : String(error))); }
+  };
+
   const buildConstructionTemplate = async () => {
     const c = construction;
     const parts: FigureCadDocument['parts'] = [];
@@ -680,7 +728,11 @@ ${aiDescription}`;
         <p className="small-note">Erzeuge Figuren aus einzelnen Grundkörpern. Kopf, Körper, Arme, Beine und Zubehör können unabhängig positioniert und gedreht werden. Für organische Freiformen ist diese erste Ausbaustufe noch nicht gedacht.</p>
         <button className="tool ai-action" disabled={!aiDescription.trim()} onClick={buildFigurePrompt}>Figuren-CAD-Prompt kopieren</button>
         <label className="field-label">Figuren-CAD-JSON<textarea className="ai-textarea ai-json" rows={10} value={figureJson} onChange={(e) => setFigureJson(e.target.value)} placeholder='{"schema":"anycube.figure","version":1,"name":"Figur","units":"mm","targetHeight":120,"parts":[...]}' /></label>
-        <button className="primary" disabled={!figureJson.trim() || status !== 'ready' || busy} onClick={() => createFigure()}>{busy ? 'Figur wird berechnet …' : 'Figur als 3D-Modell erstellen'}</button>
+        <button className="primary" disabled={!figureJson.trim() || status !== 'ready' || busy} onClick={() => createFigure()}>{busy ? 'Figur wird berechnet …' : 'Figur als 3D-Modell erstellen'}</button>        <div className="section-rule" /><p className="eyebrow">BUILD123D · ONLINE-TESTSERVER</p>
+        <p className="small-note">Verbinde den separat gehosteten Python-CAD-Kern. Der Test sendet deine Figuren-Teile an den Server und lädt das Ergebnis als STL/STEP in diese Arbeitsfläche.</p>
+        <label className="field-label">Render-Server-URL<input type="url" value={build123dUrl} onChange={(event) => setBuild123dUrl(event.target.value)} placeholder="https://dein-anycube-cad.onrender.com" /></label>
+        <div className="export-row"><button className="tool" onClick={() => void testBuild123dConnection()}>Verbindung testen</button><button className="tool ai-action" disabled={!figureJson.trim() || busy || !build123dUrl.trim()} onClick={() => void createFigureWithBuild123d()}>{busy ? 'build123d rechnet …' : 'Mit build123d erstellen'}</button></div>
+        <p className="small-note" role="status">{build123dStatus}</p>
         <div className="section-rule" />
         <button className="primary" disabled={!canCreate} onClick={create}>{busy ? 'Berechne …' : '3D-Modell berechnen'}</button>
         <div className="export-row"><button className="tool" disabled={!stl || busy || modelOutOfDate} onClick={() => download(stl, 'stl')}>STL</button><button className="tool" disabled={!step || busy || modelOutOfDate} onClick={() => download(step, 'step')}>STEP</button><button className="tool" disabled={!threeMf || busy || modelOutOfDate} onClick={() => download(threeMf, '3mf')}>3MF</button></div>
