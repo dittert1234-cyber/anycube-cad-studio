@@ -317,8 +317,8 @@ export default function App() {
       body: JSON.stringify(payload),
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || data.message || `WaveSpeed-Fehler (HTTP ${response.status})`);
-    return data;
+    if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : typeof data.message === 'string' ? data.message : `WaveSpeed-Fehler (HTTP ${response.status})`);
+    return data as { id?: string; prediction_id?: string; status?: string; error?: string; data?: { id?: string; prediction_id?: string; status?: string } };
   };
 
   const startWaveSpeed = async () => {
