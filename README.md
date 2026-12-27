@@ -1,4 +1,4 @@
-# Anycube CAD Studio v1.10.0
+# Anycube CAD Studio v1.11.0
 
 Die bisherige Oberfläche bleibt als Startseite erhalten. Über den Button **OpenCascade CAD-Kern** öffnet sich die parametrische CAD-Arbeitsfläche.
 
@@ -15,7 +15,9 @@ Die bisherige Oberfläche bleibt als Startseite erhalten. Über den Button **Ope
 - Hohlkörper aus Quadern und Zylindern mit einstellbarer Wand-, Boden- und Deckelstärke; geschlossene Hohlkugeln
 - Interaktive Three.js-Vorschau mit Orbit-Steuerung
 - STL-, STEP- und nativer 3MF-Export aus derselben CAD-Netzgeometrie (Einheit mm)
-- Import-Manager mit Dateiauswahl und Drag & Drop für STL, 3MF, OBJ, GLB, GLTF, SVG, PNG, JPG und WEBP
+- Zentraler, erweiterbarer Import-Manager mit Dateityp-Erkennung, gruppierter Formatübersicht, Dateiauswahl und Drag & Drop
+- Direkt importierbar: STL, 3MF, OBJ, GLB, GLTF, SVG, PNG, JPG/JPEG und WEBP
+- Als nächste CAD-Importe vorgemerkt und bereits als Dateitypen erkannt: STEP/STP, IGES/IGS, BREP, DXF und optional DWG
 - Mesh-Dateien werden als 3D-Vorschau geladen; SVG und Rasterbilder können als visuelle Referenz eingebunden werden
 - Importierte Meshes sind noch keine parametrischen OpenCascade-B-Rep-Körper; STEP/IGES/DXF/DWG-Import und Mesh-zu-B-Rep-Konvertierung folgen später
 - Die bestehende Oberfläche bleibt erhalten
