@@ -1,5 +1,7 @@
 /** Versioned, provider-independent scene format for multi-part AI figure designs. */
 export type FigurePrimitiveKind = 'box' | 'cylinder' | 'sphere';
+export type FigureThreadSize = 'M3' | 'M4' | 'M5' | 'M6' | 'M8' | 'M10' | 'M12';
+export type FigureThread = { mode: 'external' | 'internal'; size: FigureThreadSize; depth: number; startZ: number; clearance: number };
 
 export type FigurePart = {
   id: string;
@@ -18,6 +20,8 @@ export type FigurePart = {
   rotation: { x: number; y: number; z: number };
   /** Optional parent part; transforms are still expressed in figure coordinates in v1. */
   parentId: string | null;
+  /** Optional real axial thread feature for cylindrical parts. All dimensions in mm. */
+  thread?: FigureThread | null;
   /** union = intended to fuse with the main printable body; separate = its own printable body. */
   assembly: 'union' | 'separate';
 };
@@ -77,8 +81,8 @@ export function validateFigureCadDocument(input: unknown): FigureValidationResul
       errors.push(prefix + 'Ungültiger Eintrag.');
       continue;
     }
-    if (!hasOnlyKeys(rawPart, ['id', 'name', 'kind', 'dimensions', 'position', 'rotation', 'parentId', 'assembly'])) errors.push(prefix + 'Unbekannte Eigenschaften sind nicht erlaubt.');
-    const { id, name, kind, dimensions, position, rotation, parentId, assembly } = rawPart;
+    if (!hasOnlyKeys(rawPart, ['id', 'name', 'kind', 'dimensions', 'position', 'rotation', 'parentId', 'assembly', 'thread'])) errors.push(prefix + 'Unbekannte Eigenschaften sind nicht erlaubt.');
+    const { id, name, kind, dimensions, position, rotation, parentId, assembly, thread } = rawPart;
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(id)) {
       errors.push(prefix + 'id darf nur Buchstaben, Zahlen, _ und - enthalten (max. 40 Zeichen).');
       continue;
@@ -113,6 +117,20 @@ export function validateFigureCadDocument(input: unknown): FigureValidationResul
     }
     if (parentId !== null && typeof parentId !== 'string') errors.push(prefix + 'parentId muss eine Teil-ID oder null sein.');
     if (assembly !== 'union' && assembly !== 'separate') errors.push(prefix + 'assembly muss union oder separate sein.');
+    if (thread !== undefined && thread !== null) {
+      const validSizes = ['M3', 'M4', 'M5', 'M6', 'M8', 'M10', 'M12'];
+      const pitchBySize: Record<string, number> = { M3: 0.5, M4: 0.7, M5: 0.8, M6: 1, M8: 1.25, M10: 1.5, M12: 1.75 };
+      if (!isRecord(thread) || !hasOnlyKeys(thread, ['mode', 'size', 'depth', 'startZ', 'clearance'])) errors.push(prefix + 'thread ist ungültig.');
+      else {
+        const pitch = pitchBySize[String(thread.size)];
+        if (kind !== 'cylinder') errors.push(prefix + 'Gewinde sind derzeit nur für Zylinder verfügbar.');
+        if (thread.mode !== 'internal' && thread.mode !== 'external') errors.push(prefix + 'thread.mode muss internal oder external sein.');
+        if (!validSizes.includes(String(thread.size))) errors.push(prefix + 'Unbekannte Gewindegröße.');
+        if (!isFiniteNumber(thread.depth) || thread.depth < (pitch ? pitch * 2 : 0) || !isFiniteNumber(thread.startZ) || thread.startZ < 0 || !isFiniteNumber(thread.clearance) || thread.clearance < 0 || thread.clearance > 0.5) errors.push(prefix + 'Gewindetiefe, Startposition oder Spiel sind ungültig.');
+        if (isRecord(dimensions) && isFiniteNumber(dimensions.height) && isFiniteNumber(thread.depth) && isFiniteNumber(thread.startZ) && thread.startZ + thread.depth > dimensions.height + 0.001) errors.push(prefix + 'Das Gewinde liegt außerhalb der Bauteilhöhe.');
+        if (thread.mode === 'external' && isRecord(dimensions) && isFiniteNumber(dimensions.diameter) && isFiniteNumber(thread.size) === false && validSizes.includes(String(thread.size)) && Math.abs(dimensions.diameter - Number(String(thread.size).slice(1))) > 0.001) errors.push(prefix + 'Der Außendurchmesser muss dem Nenndurchmesser des Gewindes entsprechen.');
+      }
+    }
 
     if (typeof name === 'string' && (kind === 'box' || kind === 'cylinder' || kind === 'sphere') &&
         isRecord(dimensions) && isRecord(position) && isRecord(rotation) &&
@@ -125,6 +143,7 @@ export function validateFigureCadDocument(input: unknown): FigureValidationResul
         position: position as FigurePart['position'],
         rotation: rotation as FigurePart['rotation'],
         parentId: parentId as string | null,
+        thread: thread as FigurePart['thread'],
         assembly,
       });
     }
