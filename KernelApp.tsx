@@ -63,7 +63,7 @@ export default function App() {
   const [holeDraft, setHoleDraft] = useState<{ x: number; y: number; diameter: number; depth: number | null }>({ x: 0, y: 0, diameter: 6, depth: null });
   const [threadSize, setThreadSize] = useState<ThreadSize>('M6');
   const [threadMode, setThreadMode] = useState<'external' | 'internal'>('external');
-  const [threadDraft, setThreadDraft] = useState({ x: 0, y: 0, depth: 12 });
+  const [threadDraft, setThreadDraft] = useState({ x: 0, y: 0, z: 0, depth: 12 });
   const [status, setStatus] = useState<CadKernelStatus>('not-initialized');
   const [message, setMessage] = useState('OpenCascade wird geladen …');
   const [busy, setBusy] = useState(false);
@@ -495,10 +495,10 @@ export default function App() {
     if (threadMode === 'external') {
       const nominalDiameter = Number(threadSize.slice(1));
       update('diameter', nominalDiameter);
-      update('thread', { mode: 'external', size: threadSize });
+      update('thread', { mode: 'external', size: threadSize, z: threadDraft.z, depth: threadDraft.depth });
       update('edgeTreatment', 'none');
     } else {
-      update('thread', { mode: 'internal', size: threadSize, x: threadDraft.x, y: threadDraft.y, depth: threadDraft.depth });
+      update('thread', { mode: 'internal', size: threadSize, x: threadDraft.x, y: threadDraft.y, z: threadDraft.z, depth: threadDraft.depth });
     }
   };
 
@@ -917,13 +917,16 @@ ${aiDescription}`;
         <p className="small-note">Erzeugt echte schraubenförmige ISO-Metrik-Außen- und Innengewinde als 3D-Volumengeometrie. Außengewinde auf Zylindern, Innengewinde in Quadern und Zylindern.</p>
         <label className="field-label">Gewindeart<select value={threadMode} onChange={(e) => setThreadMode(e.target.value as 'external' | 'internal')}><option value="external">Außengewinde</option><option value="internal">Innengewinde</option></select></label>
         <label className="field-label">Gewindegröße<select value={threadSize} onChange={(e) => setThreadSize(e.target.value as ThreadSize)}>{(['M3','M4','M5','M6','M8','M10','M12'] as ThreadSize[]).map((size) => <option key={size} value={size}>{size} · Regelgewinde</option>)}</select></label>
-        {threadMode === 'internal' && <div className="hole-draft">
-          <label className="field-label">Position X (mm)<input type="number" step="0.5" value={threadDraft.x} onChange={(e) => setThreadDraft((v) => ({ ...v, x: Number(e.target.value) }))} /></label>
-          <label className="field-label">Position Y (mm)<input type="number" step="0.5" value={threadDraft.y} onChange={(e) => setThreadDraft((v) => ({ ...v, y: Number(e.target.value) }))} /></label>
+        <div className="hole-draft">
+          {threadMode === 'internal' && <>
+            <label className="field-label">Position X (mm)<input type="number" step="0.5" value={threadDraft.x} onChange={(e) => setThreadDraft((v) => ({ ...v, x: Number(e.target.value) }))} /></label>
+            <label className="field-label">Position Y (mm)<input type="number" step="0.5" value={threadDraft.y} onChange={(e) => setThreadDraft((v) => ({ ...v, y: Number(e.target.value) }))} /></label>
+          </>}
+          <label className="field-label">Gewindebeginn Z (mm)<input type="number" min="0" step="0.5" value={threadDraft.z} onChange={(e) => setThreadDraft((v) => ({ ...v, z: Number(e.target.value) }))} /></label>
           <label className="field-label">Gewindetiefe (mm)<input type="number" min="1" step="0.5" value={threadDraft.depth} onChange={(e) => setThreadDraft((v) => ({ ...v, depth: Number(e.target.value) }))} /></label>
-        </div>}
+        </div>
         <button className="tool add-hole" disabled={params.kind === 'extrusion' || (threadMode === 'external' ? params.kind !== 'cylinder' : params.kind === 'sphere')} onClick={applyThread}>+ {threadMode === 'external' ? 'Außengewinde' : 'Innengewinde'} anwenden</button>
-        {params.thread && <p className="small-note">Aktiv: {params.thread.mode === 'external' ? 'Außengewinde' : 'Innengewinde'} {params.thread.size}{params.thread.mode === 'internal' ? ` · Tiefe ${params.thread.depth} mm` : ''}.</p>}
+        {params.thread && <p className="small-note">Aktiv: {params.thread.mode === 'external' ? 'Außengewinde' : 'Innengewinde'} {params.thread.size} · Start Z {params.thread.z ?? 0} mm · Tiefe {params.thread.depth ?? params.height} mm.</p>}
         <button className="tool" disabled={!params.thread} onClick={() => update('thread', null)}>Gewinde entfernen</button>
         <div className="section-rule" /><p className="eyebrow">BOHRUNGEN · NEU</p>
         <p className="small-note">Bohrungen verlaufen parallel zur Z-Achse. X/Y werden von der Bauteilmitte aus gemessen. Eine leere Tiefe erzeugt eine Durchgangsbohrung; ein Zahlenwert erzeugt ein Sackloch von der Unterseite.</p>
