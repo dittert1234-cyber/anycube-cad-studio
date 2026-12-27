@@ -687,7 +687,7 @@ ${aiDescription}`;
         <p className="small-note">Erzeuge Figuren aus einzelnen Grundkörpern. Kopf, Körper, Arme, Beine und Zubehör können unabhängig positioniert und gedreht werden. Für organische Freiformen ist diese erste Ausbaustufe noch nicht gedacht.</p>
         <button className="tool ai-action" disabled={!aiDescription.trim()} onClick={buildFigurePrompt}>Figuren-CAD-Prompt kopieren</button>
         <label className="field-label">Figuren-CAD-JSON<textarea className="ai-textarea ai-json" rows={10} value={figureJson} onChange={(e) => setFigureJson(e.target.value)} placeholder='{"schema":"anycube.figure","version":1,"name":"Figur","units":"mm","targetHeight":120,"parts":[...]}' /></label>
-        <button className="primary" disabled={!figureJson.trim() || status !== 'ready' || busy} onClick={createFigure}>{busy ? 'Figur wird berechnet …' : 'Figur als 3D-Modell erstellen'}</button>
+        <button className="primary" disabled={!figureJson.trim() || status !== 'ready' || busy} onClick={() => createFigure()}>{busy ? 'Figur wird berechnet …' : 'Figur als 3D-Modell erstellen'}</button>
         <div className="section-rule" />
         <button className="primary" disabled={!canCreate} onClick={create}>{busy ? 'Berechne …' : '3D-Modell berechnen'}</button>
         <div className="export-row"><button className="tool" disabled={!stl || busy || modelOutOfDate} onClick={() => download(stl, 'stl')}>STL</button><button className="tool" disabled={!step || busy || modelOutOfDate} onClick={() => download(step, 'step')}>STEP</button><button className="tool" disabled={!threeMf || busy || modelOutOfDate} onClick={() => download(threeMf, '3mf')}>3MF</button></div>
