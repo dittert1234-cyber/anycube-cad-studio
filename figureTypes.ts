@@ -5,6 +5,8 @@ export type FigurePart = {
   id: string;
   name: string;
   kind: FigurePrimitiveKind;
+  /** Optional ordered boolean operation for the build123d engine. */
+  operation?: 'add' | 'cut' | 'intersect';
   /** Dimensions in millimetres. Only dimensions required by kind are used. */
   dimensions: {
     width?: number;
@@ -77,8 +79,8 @@ export function validateFigureCadDocument(input: unknown): FigureValidationResul
       errors.push(prefix + 'Ungültiger Eintrag.');
       continue;
     }
-    if (!hasOnlyKeys(rawPart, ['id', 'name', 'kind', 'dimensions', 'position', 'rotation', 'parentId', 'assembly'])) errors.push(prefix + 'Unbekannte Eigenschaften sind nicht erlaubt.');
-    const { id, name, kind, dimensions, position, rotation, parentId, assembly } = rawPart;
+    if (!hasOnlyKeys(rawPart, ['id', 'name', 'kind', 'dimensions', 'position', 'rotation', 'parentId', 'assembly', 'operation'])) errors.push(prefix + 'Unbekannte Eigenschaften sind nicht erlaubt.');
+    const { id, name, kind, dimensions, position, rotation, parentId, assembly, operation } = rawPart;
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(id)) {
       errors.push(prefix + 'id darf nur Buchstaben, Zahlen, _ und - enthalten (max. 40 Zeichen).');
       continue;
@@ -113,6 +115,7 @@ export function validateFigureCadDocument(input: unknown): FigureValidationResul
     }
     if (parentId !== null && typeof parentId !== 'string') errors.push(prefix + 'parentId muss eine Teil-ID oder null sein.');
     if (assembly !== 'union' && assembly !== 'separate') errors.push(prefix + 'assembly muss union oder separate sein.');
+    if (operation !== undefined && operation !== 'add' && operation !== 'cut' && operation !== 'intersect') errors.push(prefix + 'operation muss add, cut oder intersect sein.');
 
     if (typeof name === 'string' && (kind === 'box' || kind === 'cylinder' || kind === 'sphere') &&
         isRecord(dimensions) && isRecord(position) && isRecord(rotation) &&
@@ -120,7 +123,7 @@ export function validateFigureCadDocument(input: unknown): FigureValidationResul
         (parentId === null || typeof parentId === 'string') &&
         (assembly === 'union' || assembly === 'separate')) {
       parts.push({
-        id, name, kind,
+        id, name, kind, operation: (operation as FigurePart['operation']) ?? 'add',
         dimensions: dimensions as FigurePart['dimensions'],
         position: position as FigurePart['position'],
         rotation: rotation as FigurePart['rotation'],
