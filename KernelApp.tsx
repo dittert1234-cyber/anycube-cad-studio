@@ -68,6 +68,7 @@ export default function App() {
   const [cadFaces, setCadFaces] = useState<CadFaceMesh[] | null>(null);
   const [cadEdges, setCadEdges] = useState<CadEdgeData[] | null>(null);
   const [selectedCadEdge, setSelectedCadEdge] = useState<CadEdgeData | null>(null);
+  const [edgeTargetLength, setEdgeTargetLength] = useState('');
   const [selectedEdgeColor, setSelectedEdgeColor] = useState('#ffb52e');
   const [showEdgeColorPicker, setShowEdgeColorPicker] = useState(false);
   const selectedEdgeMeshRef = useRef<THREE.Line | null>(null);
@@ -324,6 +325,51 @@ export default function App() {
       update('edgeTreatment', 'none');
     } else {
       update('thread', { mode: 'internal', size: threadSize, x: threadDraft.x, y: threadDraft.y, depth: threadDraft.depth });
+    }
+  };
+
+  const applySelectedEdgeLength = async () => {
+    if (!selectedCadEdge || !client.current || status !== 'ready' || busy) return;
+    if (params.kind !== 'box' || selectedCadEdge.curveType !== 'LINE') {
+      setOperationError('Die direkte Maßänderung ist zunächst nur für gerade Kanten eines parametrischen Quaders verfügbar.');
+      return;
+    }
+    const target = Number(edgeTargetLength);
+    if (!Number.isFinite(target) || target <= 0 || target > 2000) {
+      setOperationError('Bitte eine gültige Kantenlänge zwischen 0 und 2000 mm eingeben.');
+      return;
+    }
+    const direction = selectedCadEdge.direction.map(Math.abs);
+    const axis = direction[0] > 0.999 ? 'width' : direction[1] > 0.999 ? 'depth' : direction[2] > 0.999 ? 'height' : null;
+    if (!axis) {
+      setOperationError('Diese Kante verläuft nicht parallel zu X, Y oder Z. Eine direkte Maßänderung ist dafür noch nicht freigegeben.');
+      return;
+    }
+    const next: PrimitiveParameters = { ...params, [axis]: target };
+    setParams(next);
+    setBusy(true);
+    setOperationError(null);
+    setMessage(`Quader wird mit neuer ${axis === 'width' ? 'X-Breite' : axis === 'depth' ? 'Y-Tiefe' : 'Z-Höhe'} neu berechnet …`);
+    try {
+      const result = await client.current.createPrimitive(structuredClone(next));
+      if (result.type !== 'primitive-result') throw new Error(result.message);
+      setStl(result.stl);
+      setCadFaces(result.faces ?? []);
+      setCadEdges(result.edges ?? []);
+      setSelectedCadFace(null);
+      setSelectedCadEdge(null);
+      setStep(result.step);
+      setThreeMf(result.threeMf);
+      setBuiltParams(structuredClone(next));
+      setBuiltFigureJson(null);
+      setEdgeTargetLength('');
+      setMessage(`Maß geändert: ${axis === 'width' ? 'Breite X' : axis === 'depth' ? 'Tiefe Y' : 'Höhe Z'} = ${target.toFixed(2)} mm. Modell neu berechnet.`);
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      setOperationError(text);
+      setMessage(text);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -785,7 +831,7 @@ ${aiDescription}`;
       <section className="viewport-panel">
         <div className="viewport-head"><div><b>{names[params.kind]}</b><span> · OpenCascade B-Rep</span></div><span className="unit-tag">{modelOutOfDate ? 'Änderungen noch nicht berechnet' : 'Einheit: mm'}</span></div>
         <div className="viewport" ref={viewportRef} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file) void importFile(file); }}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
-        <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL, STEP oder 3MF exportierst.' : message)}</p><div className={(selectedCadFace || selectedCadEdge) ? 'face-selection active' : 'face-selection'} aria-live="polite">{selectedCadEdge ? <><b>Kante {selectedCadEdge.edgeId + 1} ausgewählt</b><span>Kurventyp: {selectedCadEdge.curveType}</span><span>Exakte Kantenlänge: {selectedCadEdge.length.toFixed(3)} mm</span><span>Richtung: X {selectedCadEdge.direction[0].toFixed(3)} · Y {selectedCadEdge.direction[1].toFixed(3)} · Z {selectedCadEdge.direction[2].toFixed(3)}</span><span>Start: ({selectedCadEdge.start.map((v) => v.toFixed(2)).join(', ')}) mm</span><span>Ende: ({selectedCadEdge.end.map((v) => v.toFixed(2)).join(', ')}) mm</span><button className="tool face-color-toggle" onClick={() => setShowEdgeColorPicker((value) => !value)}>{showEdgeColorPicker ? 'Farbwahl schließen' : 'Farbe dieser Kante ändern?'}</button>{showEdgeColorPicker && <label className="face-color-control">Neue Kantenfarbe<input type="color" value={selectedEdgeColor} onChange={(event) => { setSelectedEdgeColor(event.target.value); if (selectedEdgeMeshRef.current) (selectedEdgeMeshRef.current.material as THREE.LineBasicMaterial).color.set(event.target.value); }} /></label>}<small>Die Länge stammt direkt aus der OpenCascade-Kante. Bei gekrümmten Kanten ist die Richtung die Sehne zwischen Start- und Endpunkt.</small></> : selectedCadFace ? <><b>Fläche {selectedCadFace.faceId + 1} ausgewählt</b><span>Flächentyp: {selectedCadFace.surfaceType}</span><span>Fläche: {selectedCadFace.area.toFixed(2)} mm²</span><span>Achsenrichtung / Normale: X {selectedCadFace.normal[0].toFixed(2)} · Y {selectedCadFace.normal[1].toFixed(2)} · Z {selectedCadFace.normal[2].toFixed(2)}</span><span>Ausdehnung: X {selectedCadFace.dimensions[0].toFixed(2)} · Y {selectedCadFace.dimensions[1].toFixed(2)} · Z {selectedCadFace.dimensions[2].toFixed(2)} mm</span><button className="tool face-color-toggle" onClick={() => setShowFaceColorPicker((value) => !value)}>{showFaceColorPicker ? 'Farbwahl schließen' : 'Farbe dieser Fläche ändern?'}</button>{showFaceColorPicker && <label className="face-color-control">Neue Flächenfarbe<input type="color" value={selectedFaceColor} onChange={(event) => { selectedFaceColorRef.current = event.target.value; setSelectedFaceColor(event.target.value); if (selectedFaceMeshRef.current) (selectedFaceMeshRef.current.material as THREE.MeshStandardMaterial).color.set(event.target.value); }} /></label>}<small>Die Flächennormale zeigt die Ausrichtung. Die Ausdehnung ist die räumliche Bounding-Box, keine einzelne Kantenlänge.</small></> : <span>{cadEdges?.length ? `${cadEdges.length} echte OpenCascade-Kanten und ${cadFaces?.length ?? 0} Flächen · Klicke eine Kante oder Fläche an.` : cadFaces?.length ? `${cadFaces.length} echte OpenCascade-Flächen · Klicke eine Fläche an.` : 'Keine B-Rep-Topologie verfügbar.'}</span>}</div></div>
+        <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL, STEP oder 3MF exportierst.' : message)}</p><div className={(selectedCadFace || selectedCadEdge) ? 'face-selection active' : 'face-selection'} aria-live="polite">{selectedCadEdge ? <><b>Kante {selectedCadEdge.edgeId + 1} ausgewählt</b><span>Kurventyp: {selectedCadEdge.curveType}</span><span>Exakte Kantenlänge: {selectedCadEdge.length.toFixed(3)} mm</span><span>Richtung: X {selectedCadEdge.direction[0].toFixed(3)} · Y {selectedCadEdge.direction[1].toFixed(3)} · Z {selectedCadEdge.direction[2].toFixed(3)}</span><span>Start: ({selectedCadEdge.start.map((v) => v.toFixed(2)).join(', ')}) mm</span><span>Ende: ({selectedCadEdge.end.map((v) => v.toFixed(2)).join(', ')}) mm</span>{params.kind === 'box' && selectedCadEdge.curveType === 'LINE' && <><label className="field-label">Neue Kantenlänge (mm)<input type="number" min="0.1" max="2000" step="0.1" value={edgeTargetLength} placeholder={selectedCadEdge.length.toFixed(2)} onChange={(event) => setEdgeTargetLength(event.target.value)} /></label><button className="tool face-color-toggle" disabled={!edgeTargetLength || busy} onClick={applySelectedEdgeLength}>Maß übernehmen und Quader neu berechnen</button></>}<button className="tool face-color-toggle" onClick={() => setShowEdgeColorPicker((value) => !value)}>{showEdgeColorPicker ? 'Farbwahl schließen' : 'Farbe dieser Kante ändern?'}</button>{showEdgeColorPicker && <label className="face-color-control">Neue Kantenfarbe<input type="color" value={selectedEdgeColor} onChange={(event) => { setSelectedEdgeColor(event.target.value); if (selectedEdgeMeshRef.current) (selectedEdgeMeshRef.current.material as THREE.LineBasicMaterial).color.set(event.target.value); }} /></label>}<small>Die Länge stammt direkt aus der OpenCascade-Kante. Bei gekrümmten Kanten ist die Richtung die Sehne zwischen Start- und Endpunkt.</small></> : selectedCadFace ? <><b>Fläche {selectedCadFace.faceId + 1} ausgewählt</b><span>Flächentyp: {selectedCadFace.surfaceType}</span><span>Fläche: {selectedCadFace.area.toFixed(2)} mm²</span><span>Achsenrichtung / Normale: X {selectedCadFace.normal[0].toFixed(2)} · Y {selectedCadFace.normal[1].toFixed(2)} · Z {selectedCadFace.normal[2].toFixed(2)}</span><span>Ausdehnung: X {selectedCadFace.dimensions[0].toFixed(2)} · Y {selectedCadFace.dimensions[1].toFixed(2)} · Z {selectedCadFace.dimensions[2].toFixed(2)} mm</span><button className="tool face-color-toggle" onClick={() => setShowFaceColorPicker((value) => !value)}>{showFaceColorPicker ? 'Farbwahl schließen' : 'Farbe dieser Fläche ändern?'}</button>{showFaceColorPicker && <label className="face-color-control">Neue Flächenfarbe<input type="color" value={selectedFaceColor} onChange={(event) => { selectedFaceColorRef.current = event.target.value; setSelectedFaceColor(event.target.value); if (selectedFaceMeshRef.current) (selectedFaceMeshRef.current.material as THREE.MeshStandardMaterial).color.set(event.target.value); }} /></label>}<small>Die Flächennormale zeigt die Ausrichtung. Die Ausdehnung ist die räumliche Bounding-Box, keine einzelne Kantenlänge.</small></> : <span>{cadEdges?.length ? `${cadEdges.length} echte OpenCascade-Kanten und ${cadFaces?.length ?? 0} Flächen · Klicke eine Kante oder Fläche an.` : cadFaces?.length ? `${cadFaces.length} echte OpenCascade-Flächen · Klicke eine Fläche an.` : 'Keine B-Rep-Topologie verfügbar.'}</span>}</div></div>
       </section>
       <aside className="panel info-panel">
         <p className="eyebrow">DATEIEN · IMPORT</p>
