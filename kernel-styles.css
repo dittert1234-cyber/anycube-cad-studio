@@ -265,3 +265,13 @@ body { background:var(--studio-bg); color:var(--studio-text); }
   .viewport-tools { gap:5px; }
   .viewport-tools .tool { width:auto; min-height:34px; }
 }
+
+
+/* Import manager: grouped, explicit format availability */
+.import-format-groups{display:grid;gap:10px;margin:12px 0}
+.import-format-group{padding:9px 10px;border:1px solid #354147;border-radius:6px;background:#1b2327}
+.import-format-group>b{display:block;margin-bottom:7px;color:#dce6e8;font-size:11px}
+.import-format-group>div{display:flex;flex-wrap:wrap;gap:5px}
+.import-format{display:inline-flex;align-items:center;padding:4px 7px;border-radius:4px;font-size:10px;font-weight:700}
+.import-format.supported{background:#173b34;color:#82ddbd;border:1px solid #286a5b}
+.import-format.planned{background:#302c22;color:#e5c27d;border:1px solid #655333}
