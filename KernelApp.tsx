@@ -7,7 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import { KernelClient } from './kernelClient';
-import type { BooleanDefinition, CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters, ThreadSize } from './kernelTypes';
+import type { BooleanDefinition, CadFaceMesh, CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters, ThreadSize } from './kernelTypes';
 import { validateFigureCadDocument, type FigureCadDocument } from './figureTypes';
 
 const names: Record<PrimitiveKind, string> = { box: 'Quader', cylinder: 'Zylinder', sphere: 'Kugel', extrusion: 'Skizze' };
@@ -65,6 +65,9 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [operationError, setOperationError] = useState<string | null>(null);
   const [stl, setStl] = useState<ArrayBuffer | null>(null);
+  const [cadFaces, setCadFaces] = useState<CadFaceMesh[] | null>(null);
+  const [selectedCadFace, setSelectedCadFace] = useState<CadFaceMesh | null>(null);
+  const selectedFaceMeshRef = useRef<THREE.Mesh | null>(null);
   const [step, setStep] = useState<ArrayBuffer | null>(null);
   const [threeMf, setThreeMf] = useState<ArrayBuffer | null>(null);
   const [importStatus, setImportStatus] = useState('Noch keine Datei importiert.');
@@ -97,6 +100,22 @@ export default function App() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     host.appendChild(renderer.domElement);
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const handleCadFacePick = (event: globalThis.MouseEvent) => {
+      const model = activeModelRef.current; if (!model) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1; pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hit = raycaster.intersectObject(model, true).find((item) => item.object instanceof THREE.Mesh);
+      if (selectedFaceMeshRef.current) { const oldMaterial = selectedFaceMeshRef.current.material as THREE.MeshStandardMaterial; oldMaterial.color.set('#91cbd4'); oldMaterial.emissive.set('#000000'); selectedFaceMeshRef.current = null; }
+      if (!hit) { setSelectedCadFace(null); return; }
+      const mesh = hit.object as THREE.Mesh; const face = mesh.userData.occtFace as CadFaceMesh | undefined;
+      if (!face) { setSelectedCadFace(null); return; }
+      const material = mesh.material as THREE.MeshStandardMaterial; material.color.set('#ffb52e'); material.emissive.set('#6b3b00');
+      selectedFaceMeshRef.current = mesh; setSelectedCadFace(face);
+    };
+    renderer.domElement.addEventListener('click', handleCadFacePick);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.07;
@@ -133,6 +152,7 @@ export default function App() {
       cancelAnimationFrame(frame);
       observer.disconnect();
       controls.dispose();
+      renderer.domElement.removeEventListener('click', handleCadFacePick);
       renderer.dispose();
       if (activeModelRef.current) {
         disposeThreeObject(activeModelRef.current);
@@ -147,31 +167,44 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    // A null export buffer means no new CAD preview; imports manage replacement
-    // synchronously and must not be removed by this effect.
     if (!stl || !sceneRef.current || !cameraRef.current || !controlsRef.current) return;
-    const loader = new STLLoader();
-    const geometry = loader.parse(stl.slice(0));
-    geometry.computeVertexNormals();
-    geometry.computeBoundingBox();
-    const material = new THREE.MeshStandardMaterial({ color: '#91cbd4', metalness: 0.18, roughness: 0.42 });
-    const mesh = new THREE.Mesh(geometry, material);
-    geometry.computeBoundingSphere();
-    const center = geometry.boundingSphere?.center ?? new THREE.Vector3();
-    mesh.position.sub(center);
-    replaceActiveModel(mesh);
-    const radius = Math.max(geometry.boundingSphere?.radius ?? 50, 10);
-    cameraRef.current.position.set(radius * 2.2, radius * 1.8, radius * 2.4);
-    cameraRef.current.near = Math.max(radius / 100, 0.01);
-    cameraRef.current.far = radius * 100;
-    cameraRef.current.updateProjectionMatrix();
-    controlsRef.current.target.set(0, 0, 0);
-    controlsRef.current.update();
-  }, [stl]);
+    let preview: THREE.Object3D;
+    if (cadFaces && cadFaces.length) {
+      const group = new THREE.Group();
+      const bounds = new THREE.Box3();
+      for (const face of cadFaces) for (let i = 0; i + 2 < face.vertices.length; i += 3) bounds.expandByPoint(new THREE.Vector3(face.vertices[i], face.vertices[i + 1], face.vertices[i + 2]));
+      const center = bounds.getCenter(new THREE.Vector3());
+      for (const face of cadFaces) {
+        const geometry = new THREE.BufferGeometry();
+        const positions = new Float32Array(face.vertices.length);
+        for (let i = 0; i < face.vertices.length; i += 3) { positions[i] = face.vertices[i] - center.x; positions[i + 1] = face.vertices[i + 1] - center.y; positions[i + 2] = face.vertices[i + 2] - center.z; }
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geometry.setIndex(face.triangles);
+        geometry.computeVertexNormals();
+        const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#91cbd4', metalness: 0.18, roughness: 0.42, side: THREE.DoubleSide }));
+        mesh.userData.occtFaceId = face.faceId; mesh.userData.occtFace = face; group.add(mesh);
+      }
+      preview = group;
+      const radius = Math.max(bounds.getSize(new THREE.Vector3()).length() / 2, 10);
+      cameraRef.current.position.set(radius * 2.2, radius * 1.8, radius * 2.4);
+      cameraRef.current.near = Math.max(radius / 100, 0.01); cameraRef.current.far = radius * 100;
+    } else {
+      const geometry = new STLLoader().parse(stl.slice(0)); geometry.computeVertexNormals(); geometry.computeBoundingBox();
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#91cbd4', metalness: 0.18, roughness: 0.42 }));
+      geometry.computeBoundingSphere(); mesh.position.sub(geometry.boundingSphere?.center ?? new THREE.Vector3()); preview = mesh;
+      const radius = Math.max(geometry.boundingSphere?.radius ?? 50, 10);
+      cameraRef.current.position.set(radius * 2.2, radius * 1.8, radius * 2.4);
+      cameraRef.current.near = Math.max(radius / 100, 0.01); cameraRef.current.far = radius * 100;
+    }
+    cameraRef.current.updateProjectionMatrix(); replaceActiveModel(preview);
+    controlsRef.current.target.set(0, 0, 0); controlsRef.current.update();
+    setSelectedCadFace(null); selectedFaceMeshRef.current = null;
+  }, [stl, cadFaces]);
 
   const importFile = async (file: File) => {
     const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
     try {
+      setCadFaces(null); setSelectedCadFace(null);
       let object: THREE.Object3D;
       if (extension === 'stl') {
         const geometry = new STLLoader().parse(await file.arrayBuffer());
@@ -296,6 +329,8 @@ export default function App() {
       const result = await client.current.createPrimitive(snapshot);
       if (result.type === 'primitive-result') {
         setStl(result.stl);
+        setCadFaces(result.faces ?? []);
+        setSelectedCadFace(null);
         setStep(result.step);
         setThreeMf(result.threeMf);
         setBuiltParams(snapshot);
@@ -740,7 +775,7 @@ ${aiDescription}`;
       <section className="viewport-panel">
         <div className="viewport-head"><div><b>{names[params.kind]}</b><span> · OpenCascade B-Rep</span></div><span className="unit-tag">{modelOutOfDate ? 'Änderungen noch nicht berechnet' : 'Einheit: mm'}</span></div>
         <div className="viewport" ref={viewportRef} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file) void importFile(file); }}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
-        <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL, STEP oder 3MF exportierst.' : message)}</p></div>
+        <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL, STEP oder 3MF exportierst.' : message)}</p><div className={selectedCadFace ? 'face-selection active' : 'face-selection'} aria-live="polite">{selectedCadFace ? <><b>OpenCascade-Fläche {selectedCadFace.faceId + 1} ausgewählt</b><span>Typ: {selectedCadFace.surfaceType}</span><span>Fläche: {selectedCadFace.area.toFixed(2)} mm²</span><small>Die vollständige Kernel-Fläche ist orange markiert.</small></> : <span>{cadFaces?.length ? `${cadFaces.length} echte OpenCascade-Flächen · Klicke eine Fläche an.` : 'Keine B-Rep-Flächeninformationen verfügbar.'}</span>}</div></div>
       </section>
       <aside className="panel info-panel">
         <p className="eyebrow">DATEIEN · IMPORT</p>
