@@ -27,7 +27,7 @@ export default function App() {
   // it came from the OpenCascade kernel or from a file import.
   const activeModelRef = useRef<THREE.Object3D | null>(null);
   const selectedFaceOverlayRef = useRef<THREE.Mesh | null>(null);
-  const [selectedFace, setSelectedFace] = useState<{ faceIndex: number; area: number; normal: string; objectName: string } | null>(null);
+  const [selectedFace, setSelectedFace] = useState<{ faceIndex: number; triangleCount: number; area: number; normal: string; objectName: string } | null>(null);
   const disposeThreeObject = (root: THREE.Object3D) => {
     root.traverse((node) => {
       const mesh = node as THREE.Mesh;
@@ -116,19 +116,51 @@ export default function App() {
       const position = mesh.geometry.getAttribute('position');
       const indices = mesh.geometry.index;
       const faceIndex = hit.faceIndex ?? 0;
-      const ids = indices ? [indices.getX(faceIndex * 3), indices.getX(faceIndex * 3 + 1), indices.getX(faceIndex * 3 + 2)] : [faceIndex * 3, faceIndex * 3 + 1, faceIndex * 3 + 2];
-      const vertices = ids.map((id) => new THREE.Vector3().fromBufferAttribute(position, id).applyMatrix4(mesh.matrixWorld));
-      const edgeA = vertices[1].clone().sub(vertices[0]);
-      const edgeB = vertices[2].clone().sub(vertices[0]);
+      const triangleCount = indices ? indices.count / 3 : position.count / 3;
+      const vertexId = (triangle: number, corner: number) => indices
+        ? indices.getX(triangle * 3 + corner)
+        : triangle * 3 + corner;
+      const triangleVertices = (triangle: number) => [0, 1, 2].map((corner) =>
+        new THREE.Vector3().fromBufferAttribute(position, vertexId(triangle, corner)).applyMatrix4(mesh.matrixWorld)
+      );
+      const seedVertices = triangleVertices(faceIndex);
+      const edgeA = seedVertices[1].clone().sub(seedVertices[0]);
+      const edgeB = seedVertices[2].clone().sub(seedVertices[0]);
       const normal = edgeA.clone().cross(edgeB).normalize();
-      const area = edgeA.clone().cross(edgeB).length() / 2;
+      const planePoint = seedVertices[0];
+      const planeTolerance = 0.0005;
+      const normalTolerance = 0.99999;
+      const selectedPositions: number[] = [];
+      let area = 0;
+      let selectedTriangleCount = 0;
+      for (let triangle = 0; triangle < triangleCount; triangle += 1) {
+        const vertices = triangleVertices(triangle);
+        const firstEdge = vertices[1].clone().sub(vertices[0]);
+        const secondEdge = vertices[2].clone().sub(vertices[0]);
+        const triangleNormal = firstEdge.clone().cross(secondEdge).normalize();
+        const coplanar = Math.abs(triangleNormal.dot(normal)) >= normalTolerance
+          && vertices.every((vertex) => Math.abs(vertex.clone().sub(planePoint).dot(normal)) <= planeTolerance);
+        if (!coplanar) continue;
+        selectedPositions.push(
+          vertices[0].x + normal.x * 0.035, vertices[0].y + normal.y * 0.035, vertices[0].z + normal.z * 0.035,
+          vertices[1].x + normal.x * 0.035, vertices[1].y + normal.y * 0.035, vertices[1].z + normal.z * 0.035,
+          vertices[2].x + normal.x * 0.035, vertices[2].y + normal.y * 0.035, vertices[2].z + normal.z * 0.035
+        );
+        area += firstEdge.cross(secondEdge).length() / 2;
+        selectedTriangleCount += 1;
+      }
       const overlayGeometry = new THREE.BufferGeometry();
-      overlayGeometry.setFromPoints(vertices.map((vertex) => vertex.addScaledVector(normal, 0.035)));
-      overlayGeometry.setIndex([0, 1, 2]); overlayGeometry.computeVertexNormals();
-      const overlay = new THREE.Mesh(overlayGeometry, new THREE.MeshBasicMaterial({ color: '#ffb52e', side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthTest: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-      overlay.renderOrder = 20; scene.add(overlay); selectedFaceOverlayRef.current = overlay;
+      overlayGeometry.setAttribute('position', new THREE.Float32BufferAttribute(selectedPositions, 3));
+      overlayGeometry.computeVertexNormals();
+      const overlay = new THREE.Mesh(overlayGeometry, new THREE.MeshBasicMaterial({
+        color: '#ffb52e', side: THREE.DoubleSide, transparent: true, opacity: 0.88,
+        depthTest: false, polygonOffset: true, polygonOffsetFactor: -2,
+      }));
+      overlay.renderOrder = 20;
+      scene.add(overlay);
+      selectedFaceOverlayRef.current = overlay;
       const worldNormal = normal.clone().transformDirection(mesh.matrixWorld);
-      setSelectedFace({ faceIndex: faceIndex + 1, area, normal: worldNormal.toArray().map((value) => value.toFixed(2)).join(', '), objectName: mesh.name || 'Modellfläche' });
+      setSelectedFace({ faceIndex: faceIndex + 1, triangleCount: selectedTriangleCount, area, normal: worldNormal.toArray().map((value) => value.toFixed(2)).join(', '), objectName: mesh.name || 'Modellfläche' });
     };
     renderer.domElement.addEventListener('click', handleFacePick);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -776,7 +808,7 @@ ${aiDescription}`;
       <section className="viewport-panel">
         <div className="viewport-head"><div><b>{names[params.kind]}</b><span> · OpenCascade B-Rep</span></div><span className="unit-tag">{modelOutOfDate ? 'Änderungen noch nicht berechnet' : 'Einheit: mm'}</span></div>
         <div className="viewport" ref={viewportRef} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file) void importFile(file); }}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
-        <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL, STEP oder 3MF exportierst.' : message)}</p><div className={selectedFace ? 'face-selection active' : 'face-selection'} aria-live="polite">{selectedFace ? <><b>Fläche ausgewählt</b><span>{selectedFace.objectName} · Dreiecksfläche {selectedFace.faceIndex}</span><span>Fläche: {selectedFace.area.toFixed(2)} mm²</span><span>Normale: {selectedFace.normal}</span><small>Die markierte Dreiecksfläche ist orange hervorgehoben. Gezielte Flächenbearbeitung folgt als nächster CAD-Ausbauschritt.</small></> : <span>Keine Fläche ausgewählt · Klicke direkt auf eine Modellfläche.</span>}</div></div>
+        <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL, STEP oder 3MF exportierst.' : message)}</p><div className={selectedFace ? 'face-selection active' : 'face-selection'} aria-live="polite">{selectedFace ? <><b>Fläche ausgewählt</b><span>{selectedFace.objectName} · Fläche aus {selectedFace.triangleCount} Dreiecken</span><span>Fläche: {selectedFace.area.toFixed(2)} mm²</span><span>Normale: {selectedFace.normal}</span><small>Die gesamte ebene Fläche ist orange hervorgehoben. Gekrümmte Flächen benötigen noch die Kernel-Flächenzuordnung. Gezielte Flächenbearbeitung folgt als nächster CAD-Ausbauschritt.</small></> : <span>Keine Fläche ausgewählt · Klicke direkt auf eine Modellfläche.</span>}</div></div>
       </section>
       <aside className="panel info-panel">
         <p className="eyebrow">DATEIEN · IMPORT</p>
