@@ -337,7 +337,7 @@ export default function App() {
       const result = await client.current.createPrimitive(snapshot);
       if (result.type === 'primitive-result') {
         setStl(result.stl);
-        setCadFaces(result.faces ?? []);
+        setCadFaces(result.faces ?? []); setCadEdges(result.edges ?? []);
         setSelectedCadFace(null);
         setStep(result.step);
         setThreeMf(result.threeMf);
@@ -501,7 +501,7 @@ ${aiDescription}`;
       const result = await client.current.createFigure(snapshot);
       if (result.type !== 'primitive-result') throw new Error(result.message);
       setStl(result.stl);
-      setCadFaces(result.faces ?? []);
+      setCadFaces(result.faces ?? []); setCadEdges(result.edges ?? []);
       setSelectedCadFace(null);
       setStep(result.step);
       setThreeMf(result.threeMf);
