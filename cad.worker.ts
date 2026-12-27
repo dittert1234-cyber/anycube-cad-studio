@@ -6,7 +6,7 @@ import { setOC, makeBaseBox, makeCylinder, makeSphere, draw, compoundShapes } fr
 // @ts-ignore replicad-threads ships its runtime bundle without TypeScript declarations.
 import { makeThread, metricThreadConfig } from 'replicad-threads';
 import { strToU8, zipSync } from 'fflate';
-import type { CadFaceMesh, CadWorkerRequest, CadWorkerResponse, PrimitiveParameters } from './kernelTypes';
+import type { CadEdgeData, CadFaceMesh, CadWorkerRequest, CadWorkerResponse, PrimitiveParameters } from './kernelTypes';
 import { validateFigureCadDocument } from './figureTypes';
 
 const scope = self as DedicatedWorkerGlobalScope;
@@ -245,6 +245,31 @@ function buildFigure(input: unknown) {
  * Each face is triangulated independently, so the browser can pick the exact
  * kernel face instead of trying to reconstruct it from a merged STL mesh.
  */
+function extractCadEdges(shape: any): CadEdgeData[] {
+  const edges = Array.isArray(shape.edges) ? shape.edges : [];
+  return edges.map((edge: any, index: number) => {
+    const start = edge.startPoint.toTuple() as [number, number, number];
+    const end = edge.endPoint.toTuple() as [number, number, number];
+    const dx = end[0] - start[0], dy = end[1] - start[1], dz = end[2] - start[2];
+    const chord = Math.hypot(dx, dy, dz) || 1;
+    const points: number[] = [];
+    const sampleCount = String(edge.geomType ?? '') === 'LINE' ? 1 : 32;
+    for (let sample = 0; sample <= sampleCount; sample++) {
+      const point = edge.pointAt(sample / sampleCount).toTuple();
+      points.push(point[0], point[1], point[2]);
+    }
+    return {
+      edgeId: index,
+      curveType: String(edge.geomType ?? 'unknown'),
+      length: Number(edge.length),
+      start,
+      end,
+      direction: [dx / chord, dy / chord, dz / chord] as [number, number, number],
+      points,
+    };
+  });
+}
+
 function extractCadFaces(shape: any): CadFaceMesh[] {
   const faces = Array.isArray(shape.faces) ? shape.faces : [];
   return faces.map((face: any, index: number) => {
@@ -487,12 +512,13 @@ scope.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
     // part of STL meshing; before that, Face.triangulation() can return null.
     const stl = await shape.blobSTL({ binary: true, tolerance: 0.08, angularTolerance: 0.08 }).arrayBuffer();
     const faces = extractCadFaces(shape);
+    const edges = extractCadEdges(shape);
     const step = await shape.blobSTEP().arrayBuffer();
     const threeMf = create3MF(stl);
     const response: CadWorkerResponse = {
       id: request.id, type: 'primitive-result', status: 'ready',
       message: resultMessage,
-      stl, step, threeMf, faces,
+      stl, step, threeMf, faces, edges,
     };
     scope.postMessage(response, [stl, step, threeMf]);
   } catch (error) {
