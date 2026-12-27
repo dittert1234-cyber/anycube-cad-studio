@@ -165,14 +165,14 @@ function validate(p: PrimitiveParameters) {
       if (p.height < pitch * 2) throw new Error(`Das Bauteil ist für ${p.thread.size} zu kurz. Mindestlänge: ${(pitch * 2).toFixed(2)} mm.`);
     } else {
       if (p.kind === 'sphere') throw new Error('Innengewinde sind nur in Quadern und Zylindern möglich.');
-      const depth = threadDepth;
-    const startZ = threadStartZ;
+      const depth = p.thread.depth ?? p.height;
+      const startZ = p.thread.z ?? 0;
       const x = p.thread.x ?? 0;
       const y = p.thread.y ?? 0;
-      if (![depth, x, y].every(Number.isFinite) || depth < pitch * 2 || depth > p.height) throw new Error(`Die Gewindetiefe für ${p.thread.size} muss mindestens ${(pitch * 2).toFixed(2)} mm und höchstens ${p.height} mm betragen.`);
-      if (p.hollow && depth > p.hollow.bottomThickness) throw new Error('Bei einem Hohlkörper darf das Innengewinde nicht tiefer als die Bodenstärke reichen.');
-      if (p.hollow && p.kind === 'box' && (Math.abs(x) + nominal / 2 >= p.width / 2 - p.hollow.wallThickness || Math.abs(y) + nominal / 2 >= p.depth / 2 - p.hollow.wallThickness)) throw new Error('Das Innengewinde muss vollständig innerhalb der Bodenfläche liegen.');
-      if (p.hollow && p.kind === 'cylinder' && Math.hypot(x, y) + nominal / 2 >= outerRadius - p.hollow.wallThickness) throw new Error('Das Innengewinde muss vollständig innerhalb der Bodenfläche liegen.');
+      if (![depth, startZ, x, y].every(Number.isFinite) || depth < pitch * 2 || depth > p.height || startZ < 0 || startZ + depth > p.height + 0.001) throw new Error(`Gewindetiefe und Position für ${p.thread.size} müssen mindestens ${(pitch * 2).toFixed(2)} mm tief sein und innerhalb der Bauteilhöhe liegen.`);
+      if (p.hollow && p.kind === 'box' && (Math.abs(x) + nominal / 2 >= p.width / 2 - p.hollow.wallThickness || Math.abs(y) + nominal / 2 >= p.depth / 2 - p.hollow.wallThickness)) throw new Error('Das Innengewinde muss vollständig innerhalb der Wand- oder Schulterfläche liegen.');
+      if (p.hollow && p.kind === 'cylinder' && nominal / 2 + p.hollow.wallThickness >= outerRadius) throw new Error('Das Innengewinde ist für den vorhandenen Außendurchmesser und die Wandstärke zu groß.');
+      if (p.hollow && p.kind === 'cylinder' && p.hollow.openTop && startZ <= p.hollow.bottomThickness) throw new Error('Bei einer Dose muss das Innengewinde oberhalb des Bodens am Dosenhals liegen.');
       if (p.kind === 'box' && (Math.abs(x) + nominal / 2 >= p.width / 2 || Math.abs(y) + nominal / 2 >= p.depth / 2)) throw new Error('Das Innengewinde liegt zu nah an oder außerhalb der Bauteilkante.');
       if (p.kind === 'cylinder' && Math.hypot(x, y) + nominal / 2 >= outerRadius) throw new Error('Das Innengewinde liegt zu nah am Zylinderrand.');
       for (let i = 0; i < p.holes.length; i++) {
