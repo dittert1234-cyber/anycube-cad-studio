@@ -249,14 +249,28 @@ function extractCadFaces(shape: any): CadFaceMesh[] {
   const faces = Array.isArray(shape.faces) ? shape.faces : [];
   return faces.map((face: any, index: number) => {
     const triangulation = face.triangulation(0);
-    if (!triangulation || !Array.isArray(triangulation.vertices) || !Array.isArray(triangulation.trianglesIndexes)) {
+    if (!triangulation?.vertices || !triangulation?.trianglesIndexes) {
       throw new Error(`OpenCascade-Fläche ${index + 1} konnte nicht trianguliert werden.`);
     }
-    const vertices = triangulation.vertices as number[];
-    const rawIndices = triangulation.trianglesIndexes as number[];
-    const minIndex = rawIndices.length ? Math.min(...rawIndices) : 0;
-    // OpenCascade's Poly_Triangulation uses 1-based node indices.
-    const triangles = rawIndices.map((value) => value - (minIndex >= 1 ? 1 : 0));
+
+    // Replicad exposes triangulation data as typed arrays in the browser runtime,
+    // not necessarily plain JavaScript arrays. Convert both representations into
+    // transferable plain arrays before sending them to the UI thread.
+    const vertices = Array.from(triangulation.vertices as ArrayLike<number>);
+    const rawIndices = Array.from(triangulation.trianglesIndexes as ArrayLike<number>);
+    if (vertices.length < 9 || vertices.length % 3 !== 0 || rawIndices.length < 3 || rawIndices.length % 3 !== 0) {
+      throw new Error(`OpenCascade-Fläche ${index + 1} enthält ungültige Triangulierungsdaten.`);
+    }
+
+    // OpenCascade Poly_Triangulation node indices are 1-based.
+    const minIndex = Math.min(...rawIndices);
+    const maxIndex = Math.max(...rawIndices);
+    const indexOffset = minIndex >= 1 && maxIndex <= vertices.length / 3 ? 1 : 0;
+    const triangles = rawIndices.map((value) => value - indexOffset);
+    if (triangles.some((value) => !Number.isInteger(value) || value < 0 || value >= vertices.length / 3)) {
+      throw new Error(`OpenCascade-Fläche ${index + 1} enthält ungültige Dreiecksindizes.`);
+    }
+
     let area = 0;
     for (let i = 0; i + 2 < triangles.length; i += 3) {
       const a = triangles[i] * 3;
