@@ -489,7 +489,8 @@ ${aiDescription}`;
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ schema: 'anycube.build123d', version: 1, name: document.name, units: 'mm',
           parts: document.parts.map((part) => ({
-            id: part.id, kind: part.kind,
+            id: part.id, kind: part.kind, operation: part.operation ?? 'add',
+            rotation: [part.rotation.x, part.rotation.y, part.rotation.z],
             dimensions: part.kind === 'box' ? [part.dimensions.width, part.dimensions.depth, part.dimensions.height] :
               part.kind === 'cylinder' ? [part.dimensions.diameter, part.dimensions.diameter, part.dimensions.height] :
               [part.dimensions.diameter, part.dimensions.diameter, part.dimensions.diameter],
@@ -504,7 +505,7 @@ ${aiDescription}`;
       setBuiltParams(null); setBuiltFigureJson(figureJson);
       setBuild123dStatus('Erfolgreich: ' + result.part_count + ' Teile mit ' + result.engine + ' erzeugt.');
       setMessage('Figur aus build123d geladen. STL und STEP sind verfügbar.');
-      setAiNotice('build123d-Modell erfolgreich erstellt. Drehungen und Union-Verbindungen werden in diesem Prototyp noch nicht verarbeitet.');
+      setAiNotice('build123d-Modell erfolgreich erstellt. Drehungen und boolesche Operationen wurden angewendet.');
     } catch (error) { const text = error instanceof Error ? error.message : String(error); setBuild123dStatus('Fehler: ' + text); setOperationError(text); }
     finally { setBusy(false); }
   };
