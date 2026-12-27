@@ -71,6 +71,8 @@ export default function App() {
   const [builtParams, setBuiltParams] = useState<PrimitiveParameters | null>(null);
   const [figureJson, setFigureJson] = useState('');
   const [constructionType, setConstructionType] = useState<'angle' | 'knob' | 'grip' | 'clamp' | 'towel'>('angle');
+  const [sketchTool, setSketchTool] = useState<'freehand' | 'line'>('freehand');
+  const sketchDrawingRef = useRef(false);
   const [construction, setConstruction] = useState({ length: 80, width: 30, height: 50, thickness: 5, angle: 90, diameter: 24, spacing: 100, gap: 25 });
   const [builtFigureJson, setBuiltFigureJson] = useState<string | null>(null);
   const modelOutOfDate = builtFigureJson !== null
@@ -235,16 +237,38 @@ export default function App() {
     setParams((current) => ({ ...current, [key]: value }));
   }, []);
 
-  const addSketchPoint = (event: MouseEvent<SVGSVGElement>) => {
+  const sketchCoordinates = (event: React.PointerEvent<SVGSVGElement>): [number, number] => {
     const rect = event.currentTarget.getBoundingClientRect();
     const px = ((event.clientX - rect.left) / rect.width) * 320;
     const py = ((event.clientY - rect.top) / rect.height) * 320;
-    const x = Math.round(((px - 160) / 3) * 2) / 2;
-    const y = Math.round(((160 - py) / 3) * 2) / 2;
-    if (Math.abs(x) > 50 || Math.abs(y) > 50 || params.sketchPoints.length >= 80) return;
+    return [
+      Math.round(((px - 160) / 3) * 2) / 2,
+      Math.round(((160 - py) / 3) * 2) / 2,
+    ];
+  };
+  const appendSketchPoint = (point: [number, number], force = false) => {
+    const [x, y] = point;
+    if (Math.abs(x) > 50 || Math.abs(y) > 50 || params.sketchPoints.length >= 240) return;
     const last = params.sketchPoints[params.sketchPoints.length - 1];
-    if (last && Math.hypot(last[0] - x, last[1] - y) < 0.25) return;
-    update('sketchPoints', [...params.sketchPoints, [x, y] as [number, number]]);
+    if (last && Math.hypot(last[0] - x, last[1] - y) < (force ? 0.25 : 1)) return;
+    update('sketchPoints', [...params.sketchPoints, point]);
+  };
+  const startSketchStroke = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    sketchDrawingRef.current = true;
+    if (sketchTool === 'freehand') update('sketchPoints', []);
+    appendSketchPoint(sketchCoordinates(event), true);
+  };
+  const continueSketchStroke = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!sketchDrawingRef.current || sketchTool !== 'freehand') return;
+    appendSketchPoint(sketchCoordinates(event));
+  };
+  const finishSketchStroke = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!sketchDrawingRef.current) return;
+    if (sketchTool === 'line') appendSketchPoint(sketchCoordinates(event), true);
+    sketchDrawingRef.current = false;
   };
   const updateSketchPoint = (index: number, axis: 0 | 1, value: number) => {
     if (!Number.isFinite(value) || value < -50 || value > 50) return;
@@ -546,8 +570,12 @@ ${aiDescription}`;
         </> : params.kind === 'sphere' ? <label className="field-label">Durchmesser (mm)<input type="number" min="1" max="2000" value={params.diameter} onChange={(e) => update('diameter', Number(e.target.value))} /></label> : <label className="field-label">Extrusionshöhe (mm)<input type="number" min="1" max="2000" value={params.height} onChange={(e) => update('height', Number(e.target.value))} /></label>}
         {params.kind === 'extrusion' && <>
           <div className="section-rule" /><p className="eyebrow">2D-SKIZZE · XY-EBENE</p>
-          <p className="small-note">Klicke in das Zeichenfeld, um Punkte zu setzen. Koordinaten werden in mm mit 0,5-mm-Raster erfasst. Zeichenbereich: −50 bis +50 mm.</p>
-          <svg className="sketch-canvas" viewBox="0 0 320 320" role="img" aria-label="2D-Skizze – hier Punkte für das Profil setzen" onClick={addSketchPoint}>
+          <p className="small-note">Zeichne mit Maus, Touchpen oder Finger. Die Kontur wird auf 0,5 mm Raster gefangen. Zeichenbereich: −50 bis +50 mm.</p>
+          <div className="sketch-tool-switch">
+            <button type="button" className={`tool ${sketchTool === 'freehand' ? 'active' : ''}`} aria-pressed={sketchTool === 'freehand'} onClick={() => setSketchTool('freehand')}>✎ Freihand</button>
+            <button type="button" className={`tool ${sketchTool === 'line' ? 'active' : ''}`} aria-pressed={sketchTool === 'line'} onClick={() => setSketchTool('line')}>／ Linienzug</button>
+          </div>
+          <svg className="sketch-canvas" viewBox="0 0 320 320" role="img" aria-label="2D-Skizze – mit Stift oder Maus zeichnen" onPointerDown={startSketchStroke} onPointerMove={continueSketchStroke} onPointerUp={finishSketchStroke} onPointerCancel={finishSketchStroke}>
             <defs>
               <pattern id="sketch-grid-small" width="3" height="3" patternUnits="userSpaceOnUse"><path d="M 3 0 L 0 0 0 3" fill="none" stroke="#29384a" strokeWidth="0.35" /></pattern>
               <pattern id="sketch-grid-large" width="15" height="15" patternUnits="userSpaceOnUse"><rect width="15" height="15" fill="url(#sketch-grid-small)" /><path d="M 15 0 L 0 0 0 15" fill="none" stroke="#3b5068" strokeWidth="0.6" /></pattern>
