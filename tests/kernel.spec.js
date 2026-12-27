@@ -104,7 +104,7 @@ test('Hollow box wall thickness produces a valid printable model and 3MF', async
   await page.getByLabel('Breite X (mm)').fill('40');
   await page.getByLabel('Tiefe Y (mm)').fill('30');
   await page.getByLabel('Hohlkörper aktivieren').check();
-  await page.getByLabel('Wandstärke (mm)').fill('2');
+  await page.getByLabel('Wandstärke (mm)', { exact: true }).fill('2');
   await page.getByLabel('Boden- / Deckelstärke (mm)').fill('3');
   await page.getByLabel('Öffnung').selectOption('open');
   await page.getByRole('button', { name: '3D-Modell berechnen' }).click();
