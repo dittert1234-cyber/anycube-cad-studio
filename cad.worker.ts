@@ -6,7 +6,7 @@ import { setOC, makeBaseBox, makeCylinder, makeSphere, draw, compoundShapes } fr
 // @ts-ignore replicad-threads ships its runtime bundle without TypeScript declarations.
 import { makeThread, metricThreadConfig } from 'replicad-threads';
 import { strToU8, zipSync } from 'fflate';
-import type { CadWorkerRequest, CadWorkerResponse, PrimitiveParameters } from './kernelTypes';
+import type { CadFaceMesh, CadWorkerRequest, CadWorkerResponse, PrimitiveParameters } from './kernelTypes';
 import { validateFigureCadDocument } from './figureTypes';
 
 const scope = self as DedicatedWorkerGlobalScope;
@@ -240,6 +240,56 @@ function buildFigure(input: unknown) {
   return { shape: exportShapes.length === 1 ? exportShapes[0] : compoundShapes(exportShapes), document };
 }
 
+/**
+ * Preserve the OpenCascade B-Rep face identity in the viewport payload.
+ * Each face is triangulated independently, so the browser can pick the exact
+ * kernel face instead of trying to reconstruct it from a merged STL mesh.
+ */
+function extractCadFaces(shape: any): CadFaceMesh[] {
+  const faces = Array.isArray(shape.faces) ? shape.faces : [];
+  return faces.map((face: any, index: number) => {
+    const triangulation = face.triangulation(0);
+    if (!triangulation?.vertices || !triangulation?.trianglesIndexes) {
+      throw new Error(`OpenCascade-Fläche ${index + 1} konnte nicht trianguliert werden.`);
+    }
+
+    // Replicad exposes triangulation data as typed arrays in the browser runtime,
+    // not necessarily plain JavaScript arrays. Convert both representations into
+    // transferable plain arrays before sending them to the UI thread.
+    const vertices = Array.from(triangulation.vertices as ArrayLike<number>);
+    const rawIndices = Array.from(triangulation.trianglesIndexes as ArrayLike<number>);
+    if (vertices.length < 9 || vertices.length % 3 !== 0 || rawIndices.length < 3 || rawIndices.length % 3 !== 0) {
+      throw new Error(`OpenCascade-Fläche ${index + 1} enthält ungültige Triangulierungsdaten.`);
+    }
+
+    // OpenCascade Poly_Triangulation node indices are 1-based.
+    const minIndex = Math.min(...rawIndices);
+    const maxIndex = Math.max(...rawIndices);
+    const indexOffset = minIndex >= 1 && maxIndex <= vertices.length / 3 ? 1 : 0;
+    const triangles = rawIndices.map((value) => value - indexOffset);
+    if (triangles.some((value) => !Number.isInteger(value) || value < 0 || value >= vertices.length / 3)) {
+      throw new Error(`OpenCascade-Fläche ${index + 1} enthält ungültige Dreiecksindizes.`);
+    }
+
+    let area = 0;
+    for (let i = 0; i + 2 < triangles.length; i += 3) {
+      const a = triangles[i] * 3;
+      const b = triangles[i + 1] * 3;
+      const c = triangles[i + 2] * 3;
+      const abx = vertices[b] - vertices[a], aby = vertices[b + 1] - vertices[a + 1], abz = vertices[b + 2] - vertices[a + 2];
+      const acx = vertices[c] - vertices[a], acy = vertices[c + 1] - vertices[a + 1], acz = vertices[c + 2] - vertices[a + 2];
+      area += Math.hypot(aby * acz - abz * acy, abz * acx - abx * acz, abx * acy - aby * acx) / 2;
+    }
+    return {
+      faceId: index,
+      surfaceType: String(face.geomType ?? 'unknown'),
+      vertices,
+      triangles,
+      area,
+    };
+  });
+}
+
 function create3MF(stl: ArrayBuffer): ArrayBuffer {
   if (stl.byteLength < 84) throw new Error('STL-Daten sind unvollständig; 3MF kann nicht erzeugt werden.');
   const view = new DataView(stl);
@@ -418,13 +468,17 @@ scope.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
       const hollowText = p.hollow ? `; Hohlkörper mit ${p.hollow.wallThickness} mm Wandstärke${p.kind === 'sphere' ? '' : ` und ${p.hollow.bottomThickness} mm Bodenstärke (${p.hollow.openTop ? 'oben offen' : 'geschlossen'})`}` : '';
       resultMessage = `${label} als OpenCascade-Volumenkörper berechnet; ${holeText} berücksichtigt${blindText}${threadText}${hollowText}${booleanText}. STL, STEP und 3MF wurden erzeugt.`;
     }
+    // Mesh the complete B-Rep before asking individual faces for their
+    // triangulation. Replicad creates the OpenCascade face triangulations as
+    // part of STL meshing; before that, Face.triangulation() can return null.
     const stl = await shape.blobSTL({ binary: true, tolerance: 0.08, angularTolerance: 0.08 }).arrayBuffer();
+    const faces = extractCadFaces(shape);
     const step = await shape.blobSTEP().arrayBuffer();
     const threeMf = create3MF(stl);
     const response: CadWorkerResponse = {
       id: request.id, type: 'primitive-result', status: 'ready',
       message: resultMessage,
-      stl, step, threeMf,
+      stl, step, threeMf, faces,
     };
     scope.postMessage(response, [stl, step, threeMf]);
   } catch (error) {
