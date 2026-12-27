@@ -104,7 +104,7 @@ export default function App() {
   const [constructionType, setConstructionType] = useState<'angle' | 'knob' | 'grip' | 'clamp' | 'towel'>('angle');
   const [construction, setConstruction] = useState({ length: 80, width: 30, height: 50, thickness: 5, angle: 90, diameter: 24, spacing: 100, gap: 25 });
   const [builtFigureJson, setBuiltFigureJson] = useState<string | null>(null);
-  const [build123dUrl, setBuild123dUrl] = useState('');
+  const BUILD123D_URL = 'https://anycube-build123d.onrender.com';
   const [build123dStatus, setBuild123dStatus] = useState('Noch nicht verbunden.');
   const [waveSpeedFile, setWaveSpeedFile] = useState<File | null>(null);
   const [waveSpeedTargetWidth, setWaveSpeedTargetWidth] = useState(60);
@@ -864,9 +864,9 @@ ${aiDescription}`;
       const validation = validateFigureCadDocument(parsed);
       if (!validation.valid) throw new Error(validation.errors.join(' '));
       const document = validation.document;
-      if (!build123dUrl.trim()) throw new Error('Bitte zuerst die Render-Server-Adresse eintragen.');
+      if (!BUILD123D_URL) throw new Error('Die feste Render-Server-Adresse ist nicht konfiguriert.');
       setBusy(true); setOperationError(null); setBuild123dStatus('build123d berechnet das Modell …');
-      const response = await fetch(build123dUrl.trim().replace(/\/$/, '') + '/model', {
+      const response = await fetch(BUILD123D_URL + '/model', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ schema: 'anycube.build123d', version: 1, name: document.name, units: 'mm',
           parts: document.parts.map((part) => ({
@@ -892,9 +892,9 @@ ${aiDescription}`;
 
   const testBuild123dConnection = async () => {
     try {
-      if (!build123dUrl.trim()) throw new Error('Bitte die Render-Server-Adresse eintragen.');
+      if (!BUILD123D_URL) throw new Error('Die feste Render-Server-Adresse ist nicht konfiguriert.');
       setBuild123dStatus('Verbindung wird geprüft …');
-      const response = await fetch(build123dUrl.trim().replace(/\/$/, '') + '/health');
+      const response = await fetch(BUILD123D_URL + '/health');
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const result = await response.json() as { status?: string; engine?: string; version?: string };
       if (result.status !== 'ok' || result.engine !== 'build123d') throw new Error('Unerwartete Serverantwort.');
@@ -1187,8 +1187,8 @@ ${aiDescription}`;
         <label className="field-label">Figuren-CAD-JSON<textarea className="ai-textarea ai-json" rows={10} value={figureJson} onChange={(e) => setFigureJson(e.target.value)} placeholder='{"schema":"anycube.figure","version":1,"name":"Figur","units":"mm","targetHeight":120,"parts":[...]}' /></label>
         <button className="primary" disabled={!figureJson.trim() || status !== 'ready' || busy} onClick={() => createFigure()}>{busy ? 'Figur wird berechnet …' : 'Figur als 3D-Modell erstellen'}</button>        <div className="section-rule" /><p className="eyebrow">BUILD123D · ONLINE-TESTSERVER</p>
         <p className="small-note">Verbinde den separat gehosteten Python-CAD-Kern. Der Test sendet deine Figuren-Teile an den Server und lädt das Ergebnis als STL/STEP in diese Arbeitsfläche.</p>
-        <label className="field-label">Render-Server-URL<input type="url" value={build123dUrl} onChange={(event) => setBuild123dUrl(event.target.value)} placeholder="https://dein-anycube-cad.onrender.com" /></label>
-        <div className="export-row"><button className="tool" onClick={() => void testBuild123dConnection()}>Verbindung testen</button><button className="tool ai-action" disabled={!figureJson.trim() || busy || !build123dUrl.trim()} onClick={() => void createFigureWithBuild123d()}>{busy ? 'build123d rechnet …' : 'Mit build123d erstellen'}</button></div>
+        <p className="small-note">Fester Render-Server: anycube-build123d.onrender.com</p>
+        <div className="export-row"><button className="tool" onClick={() => void testBuild123dConnection()}>Verbindung testen</button><button className="tool ai-action" disabled={!figureJson.trim() || busy} onClick={() => void createFigureWithBuild123d()}>{busy ? 'build123d rechnet …' : 'Mit build123d erstellen'}</button></div>
         <p className="small-note" role="status">{build123dStatus}</p>
         <div className="section-rule" />
         <button className="primary" disabled={!canCreate} onClick={create}>{busy ? 'Berechne …' : '3D-Modell berechnen'}</button>
