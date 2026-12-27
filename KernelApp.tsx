@@ -94,6 +94,7 @@ export default function App() {
   const [waveSpeedFile, setWaveSpeedFile] = useState<File | null>(null);
   const [waveSpeedTargetWidth, setWaveSpeedTargetWidth] = useState(60);
   const [waveSpeedTargetLength, setWaveSpeedTargetLength] = useState(60);
+  const [waveSpeedTargetHeight, setWaveSpeedTargetHeight] = useState(100);
   const [waveSpeedBusy, setWaveSpeedBusy] = useState(false);
   const [waveSpeedId, setWaveSpeedId] = useState('');
   const [waveSpeedStatus, setWaveSpeedStatus] = useState('Noch kein Bild-zu-3D-Auftrag gestartet.');
@@ -276,7 +277,7 @@ export default function App() {
     setSelectedCadFace(null); setSelectedCadEdge(null); selectedFaceMeshRef.current = null; selectedEdgeMeshRef.current = null;
   }, [stl, cadFaces]);
 
-  const importFile = async (file: File, targetFootprint?: { width: number; length: number }) => {
+  const importFile = async (file: File, targetFootprint?: { width: number; length: number; height: number }) => {
     const detectedFormat = detectImportFormat(file.name);
     const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
     try {
@@ -326,12 +327,13 @@ export default function App() {
       setBuiltFigureJson(null);
       let bounds = new THREE.Box3().setFromObject(object);
       let size = bounds.getSize(new THREE.Vector3());
-      if (targetFootprint && size.x > 0 && size.z > 0) {
-        // GLB/GLTF models are commonly Y-up: X and Z define the footprint, Y the height.
+      if (targetFootprint && size.x > 0 && size.y > 0 && size.z > 0) {
+        // GLB/GLTF models are Y-up: X = width, Z = length, Y = height.
+        // Apply each requested dimension independently; this can change proportions.
         const scaleX = targetFootprint.width / size.x;
+        const scaleY = targetFootprint.height / size.y;
         const scaleZ = targetFootprint.length / size.z;
-        const heightScale = Math.min(scaleX, scaleZ);
-        object.scale.set(object.scale.x * scaleX, object.scale.y * heightScale, object.scale.z * scaleZ);
+        object.scale.set(object.scale.x * scaleX, object.scale.y * scaleY, object.scale.z * scaleZ);
         object.updateMatrixWorld(true);
         bounds = new THREE.Box3().setFromObject(object);
         size = bounds.getSize(new THREE.Vector3());
@@ -440,8 +442,8 @@ export default function App() {
       anchor.href = localUrl; anchor.download = file.name; anchor.style.display = 'none';
       document.body.appendChild(anchor); anchor.click(); anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(localUrl), 60000);
-      await importFile(file, { width: waveSpeedTargetWidth, length: waveSpeedTargetLength });
-      setWaveSpeedStatus(`Fertig: Modell importiert und auf ${waveSpeedTargetWidth} × ${waveSpeedTargetLength} mm Grundfläche skaliert. Höhe proportional angepasst. Für den 3D-Druck bitte anschließend Geometrie prüfen und als STL/3MF exportieren.`);
+      await importFile(file, { width: waveSpeedTargetWidth, length: waveSpeedTargetLength, height: waveSpeedTargetHeight });
+      setWaveSpeedStatus(`Fertig: Modell importiert und auf ${waveSpeedTargetWidth} × ${waveSpeedTargetLength} × ${waveSpeedTargetHeight} mm (Breite × Länge × Höhe) skaliert. Für den 3D-Druck bitte anschließend Geometrie prüfen und als STL/3MF exportieren.`);
     } catch (error) {
       setWaveSpeedStatus(error instanceof Error ? error.message : 'Abfrage oder Download fehlgeschlagen.');
     } finally { setWaveSpeedBusy(false); }
@@ -989,8 +991,11 @@ ${aiDescription}`;
           <label className="field-label">Gewünschte Länge (mm)
             <input type="number" min="1" max="1000" step="1" value={waveSpeedTargetLength} onChange={(event) => setWaveSpeedTargetLength(Math.max(1, Number(event.target.value) || 1))} />
           </label>
+          <label className="field-label">Gewünschte Höhe (mm)
+            <input type="number" min="1" max="1000" step="1" value={waveSpeedTargetHeight} onChange={(event) => setWaveSpeedTargetHeight(Math.max(1, Number(event.target.value) || 1))} />
+          </label>
         </div>
-        <p className="small-note">Die Maße beziehen sich auf die Grundfläche des fertigen Modells. Die Höhe wird proportional angepasst.</p>
+        <p className="small-note">Alle drei Maße werden beim Import exakt eingestellt. Dadurch können sich die Proportionen des KI-Modells verändern.</p>
         <label className="field-label">Referenzbild (PNG/JPG/WEBP)
           <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { setWaveSpeedFile(event.target.files?.[0] ?? null); setWaveSpeedId(''); setWaveSpeedDetails(''); }} />
         </label>
