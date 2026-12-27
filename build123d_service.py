@@ -13,7 +13,7 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from build123d import Box, Compound, Cylinder, Sphere, Pos, export_step, export_stl
 
@@ -52,7 +52,8 @@ class Part(BaseModel):
 
 
 class ModelRequest(BaseModel):
-    schema: Literal["anycube.build123d"] = "anycube.build123d"
+    model_config = ConfigDict(populate_by_name=True)
+    schema_name: Literal["anycube.build123d"] = Field(default="anycube.build123d", alias="schema")
     version: Literal[1] = 1
     name: str = Field(default="Anycube model", max_length=120)
     units: Literal["mm"] = "mm"
