@@ -165,7 +165,7 @@ export default function App() {
         const group = new THREE.Group();
         for (const path of parsed.paths) {
           for (const shape of SVGLoader.createShapes(path)) {
-            group.add(new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({ color: path.color === 'none' ? '#91cbd4' : path.color, side: THREE.DoubleSide })));
+            group.add(new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({ color: path.color, side: THREE.DoubleSide })));
           }
         }
         group.scale.set(0.2, -0.2, 0.2);
