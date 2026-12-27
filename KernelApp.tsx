@@ -214,7 +214,7 @@ export default function App() {
       }
       preview = group;
       const radius = Math.max(bounds.getSize(new THREE.Vector3()).length() / 2, 10);
-      cameraRef.current.position.set(radius * 2.2, radius * 1.8, radius * 2.4);
+      cameraRef.current.position.set(modelTransform.position[0] + radius * 2.2, modelTransform.position[1] + radius * 1.8, modelTransform.position[2] + radius * 2.4);
       cameraRef.current.near = Math.max(radius / 100, 0.01); cameraRef.current.far = radius * 100;
     } else {
       const geometry = new STLLoader().parse(stl.slice(0)); geometry.computeVertexNormals(); geometry.computeBoundingBox();
@@ -222,11 +222,11 @@ export default function App() {
       geometry.computeBoundingSphere();
       preview = mesh;
       const radius = Math.max(geometry.boundingSphere?.radius ?? 50, 10);
-      cameraRef.current.position.set(radius * 2.2, radius * 1.8, radius * 2.4);
+      cameraRef.current.position.set(modelTransform.position[0] + radius * 2.2, modelTransform.position[1] + radius * 1.8, modelTransform.position[2] + radius * 2.4);
       cameraRef.current.near = Math.max(radius / 100, 0.01); cameraRef.current.far = radius * 100;
     }
     cameraRef.current.updateProjectionMatrix(); replaceActiveModel(preview);
-    controlsRef.current.target.set(0, 0, 0); controlsRef.current.update();
+    controlsRef.current.target.set(modelTransform.position[0], modelTransform.position[1], modelTransform.position[2]); controlsRef.current.update();
     setSelectedCadFace(null); setSelectedCadEdge(null); selectedFaceMeshRef.current = null; selectedEdgeMeshRef.current = null;
   }, [stl, cadFaces]);
 
@@ -860,7 +860,7 @@ ${aiDescription}`;
           </div>
           <div className="transform-fields">
             {transformMode !== 'scale' ? (['X','Y','Z'] as const).map((axis, i) => <label key={axis} className="transform-field">{axis}{transformMode === 'move' ? ' mm' : ' °'}<input type="number" step={transformMode === 'move' ? '1' : '5'} value={transformMode === 'move' ? modelTransform.position[i] : modelTransform.rotation[i]} onChange={(event) => { const value = Number(event.target.value); setModelTransform((current) => transformMode === 'move' ? { ...current, position: current.position.map((v, index) => index === i ? value : v) as [number,number,number] } : { ...current, rotation: current.rotation.map((v, index) => index === i ? value : v) as [number,number,number] }); }} /></label>) : <label className="transform-field">Faktor<input type="number" min="0.01" max="100" step="0.1" value={modelTransform.scale} onChange={(event) => setModelTransform((current) => ({ ...current, scale: Number(event.target.value) }))} /></label>}
-            <button type="button" className="tool apply-transform" disabled={!stl || busy || status !== 'ready'} onClick={async () => { if (!client.current) return; setBusy(true); setOperationError(null); setMessage('OpenCascade wendet die Transformation an und erzeugt STL, STEP und 3MF neu …'); try { const result = await client.current.createPrimitive(structuredClone(params), modelTransform); if (result.type !== 'primitive-result') throw new Error(result.message); setStl(result.stl); setCadFaces(result.faces ?? []); setCadEdges(result.edges ?? []); setStep(result.step); setThreeMf(result.threeMf); setBuiltParams(structuredClone(params)); setBuiltTransform(structuredClone(modelTransform)); setSelectedCadFace(null); setSelectedCadEdge(null); setMessage('Transformation im OpenCascade-Kern übernommen. STL, STEP und 3MF wurden neu erzeugt.'); } catch (error) { const message = error instanceof Error ? error.message : String(error); setOperationError(message); } finally { setBusy(false); } }}>Transformation anwenden & exportieren</button>
+            <button type="button" className="tool apply-transform" disabled={!stl || !builtParams || builtFigureJson !== null || busy || status !== 'ready'} onClick={async () => { if (!client.current) return; setBusy(true); setOperationError(null); setMessage('OpenCascade wendet die Transformation an und erzeugt STL, STEP und 3MF neu …'); try { const result = await client.current.createPrimitive(structuredClone(params), modelTransform); if (result.type !== 'primitive-result') throw new Error(result.message); setStl(result.stl); setCadFaces(result.faces ?? []); setCadEdges(result.edges ?? []); setStep(result.step); setThreeMf(result.threeMf); setBuiltParams(structuredClone(params)); setBuiltTransform(structuredClone(modelTransform)); setSelectedCadFace(null); setSelectedCadEdge(null); setMessage('Transformation im OpenCascade-Kern übernommen. STL, STEP und 3MF wurden neu erzeugt.'); } catch (error) { const message = error instanceof Error ? error.message : String(error); setOperationError(message); } finally { setBusy(false); } }}>Transformation anwenden & exportieren</button>
           </div>
         </div>
         <div className="viewport" ref={viewportRef} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file) void importFile(file); }}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
