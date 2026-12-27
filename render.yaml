@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: anycube-build123d
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-build123d.txt
+    startCommand: uvicorn build123d_service:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: ANYCUBE_ALLOWED_ORIGINS
+        value: "*"
