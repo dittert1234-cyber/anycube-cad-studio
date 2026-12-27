@@ -7,7 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import { KernelClient } from './kernelClient';
-import type { BooleanDefinition, CadEdgeData, CadFaceMesh, CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters, ThreadSize } from './kernelTypes';
+import { defaultModelTransform, type BooleanDefinition, type CadEdgeData, type CadFaceMesh, type CadKernelStatus, type EdgeTreatment, type HoleDefinition, type ModelTransform, type PrimitiveKind, type PrimitiveParameters, type ThreadSize } from './kernelTypes';
 import { validateFigureCadDocument, type FigureCadDocument } from './figureTypes';
 
 const names: Record<PrimitiveKind, string> = { box: 'Quader', cylinder: 'Zylinder', sphere: 'Kugel', extrusion: 'Skizze' };
@@ -56,6 +56,9 @@ export default function App() {
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const nextHoleId = useRef(1);
   const [params, setParams] = useState<PrimitiveParameters>(initial);
+  const [modelTransform, setModelTransform] = useState<ModelTransform>(defaultModelTransform);
+  const [builtTransform, setBuiltTransform] = useState<ModelTransform>(defaultModelTransform);
+  const [transformMode, setTransformMode] = useState<'move' | 'rotate' | 'scale'>('move');
   const [holeDraft, setHoleDraft] = useState<{ x: number; y: number; diameter: number; depth: number | null }>({ x: 0, y: 0, diameter: 6, depth: null });
   const [threadSize, setThreadSize] = useState<ThreadSize>('M6');
   const [threadMode, setThreadMode] = useState<'external' | 'internal'>('external');
@@ -89,7 +92,7 @@ export default function App() {
   const [build123dStatus, setBuild123dStatus] = useState('Noch nicht verbunden.');
   const modelOutOfDate = builtFigureJson !== null
     ? builtFigureJson !== figureJson
-    : builtParams !== null && JSON.stringify(builtParams) !== JSON.stringify(params);
+    : builtParams !== null && (JSON.stringify(builtParams) !== JSON.stringify(params) || JSON.stringify(builtTransform) !== JSON.stringify(modelTransform));
 
   useEffect(() => {
     const c = new KernelClient((next, text) => { setStatus(next); setMessage(text); });
@@ -199,18 +202,16 @@ export default function App() {
       const group = new THREE.Group();
       const bounds = new THREE.Box3();
       for (const face of cadFaces) for (let i = 0; i + 2 < face.vertices.length; i += 3) bounds.expandByPoint(new THREE.Vector3(face.vertices[i], face.vertices[i + 1], face.vertices[i + 2]));
-      const center = bounds.getCenter(new THREE.Vector3());
       for (const face of cadFaces) {
         const geometry = new THREE.BufferGeometry();
         const positions = new Float32Array(face.vertices.length);
-        for (let i = 0; i < face.vertices.length; i += 3) { positions[i] = face.vertices[i] - center.x; positions[i + 1] = face.vertices[i + 1] - center.y; positions[i + 2] = face.vertices[i + 2] - center.z; }
+        for (let i = 0; i < face.vertices.length; i += 3) { positions[i] = face.vertices[i]; positions[i + 1] = face.vertices[i + 1]; positions[i + 2] = face.vertices[i + 2]; }
         geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
         geometry.setIndex(face.triangles);
         geometry.computeVertexNormals();
         const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#91cbd4', metalness: 0.18, roughness: 0.42, side: THREE.DoubleSide }));
         mesh.userData.occtFaceId = face.faceId; mesh.userData.occtFace = face; group.add(mesh);
       }
-      group.position.z = -(bounds.min.z - center.z);
       preview = group;
       const radius = Math.max(bounds.getSize(new THREE.Vector3()).length() / 2, 10);
       cameraRef.current.position.set(radius * 2.2, radius * 1.8, radius * 2.4);
@@ -219,9 +220,6 @@ export default function App() {
       const geometry = new STLLoader().parse(stl.slice(0)); geometry.computeVertexNormals(); geometry.computeBoundingBox();
       const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#91cbd4', metalness: 0.18, roughness: 0.42 }));
       geometry.computeBoundingSphere();
-      const center = geometry.boundingSphere?.center ?? new THREE.Vector3();
-      mesh.position.sub(center);
-      if (geometry.boundingBox) mesh.position.z += -(geometry.boundingBox.min.z - center.z);
       preview = mesh;
       const radius = Math.max(geometry.boundingSphere?.radius ?? 50, 10);
       cameraRef.current.position.set(radius * 2.2, radius * 1.8, radius * 2.4);
@@ -373,7 +371,7 @@ export default function App() {
     setOperationError(null);
     setMessage(`Quader wird mit neuer ${axis === 'width' ? 'X-Breite' : axis === 'depth' ? 'Y-Tiefe' : 'Z-Höhe'} neu berechnet …`);
     try {
-      const result = await client.current.createPrimitive(structuredClone(next));
+      const result = await client.current.createPrimitive(structuredClone(next), modelTransform);
       if (result.type !== 'primitive-result') throw new Error(result.message);
       setStl(result.stl);
       setCadFaces(result.faces ?? []);
@@ -383,6 +381,7 @@ export default function App() {
       setStep(result.step);
       setThreeMf(result.threeMf);
       setBuiltParams(structuredClone(next));
+      setBuiltTransform(structuredClone(modelTransform));
       setBuiltFigureJson(null);
       setEdgeTargetLength('');
       setMessage(`Maß geändert: ${axis === 'width' ? 'Breite X' : axis === 'depth' ? 'Tiefe Y' : 'Höhe Z'} = ${target.toFixed(2)} mm. Modell neu berechnet.`);
@@ -402,7 +401,7 @@ export default function App() {
     setMessage('OpenCascade berechnet den Volumenkörper …');
     try {
       const snapshot = structuredClone(params);
-      const result = await client.current.createPrimitive(snapshot);
+      const result = await client.current.createPrimitive(snapshot, modelTransform);
       if (result.type === 'primitive-result') {
         setStl(result.stl);
         setCadFaces(result.faces ?? []); setCadEdges(result.edges ?? []);
@@ -852,6 +851,17 @@ ${aiDescription}`;
       </aside>
       <section className="viewport-panel">
         <div className="viewport-head"><div><b>{names[params.kind]}</b><span> · OpenCascade B-Rep</span></div><div className="viewport-tools"><button type="button" className="tool" onClick={() => { if (cameraRef.current && controlsRef.current) { cameraRef.current.position.set(260, 230, 280); controlsRef.current.target.set(0, 0, 25); controlsRef.current.update(); } }}>3D-Ansicht</button><button type="button" className="tool" onClick={() => { if (cameraRef.current && controlsRef.current) { cameraRef.current.position.set(0, 0, 360); controlsRef.current.target.set(0, 0, 0); controlsRef.current.update(); } }}>Oben</button><button type="button" className="tool" onClick={() => { if (cameraRef.current && controlsRef.current) { cameraRef.current.position.set(0, -360, 80); controlsRef.current.target.set(0, 0, 30); controlsRef.current.update(); } }}>Vorne</button><span className="unit-tag">{modelOutOfDate ? 'Änderungen noch nicht berechnet' : 'Bauplatte 220 × 220 mm · mm'}</span></div></div>
+        <div className="transform-toolbar">
+          <div className="transform-modes">
+            <button type="button" className={transformMode === 'move' ? 'tool active' : 'tool'} onClick={() => setTransformMode('move')}>↔ Verschieben</button>
+            <button type="button" className={transformMode === 'rotate' ? 'tool active' : 'tool'} onClick={() => setTransformMode('rotate')}>⟳ Drehen</button>
+            <button type="button" className={transformMode === 'scale' ? 'tool active' : 'tool'} onClick={() => setTransformMode('scale')}>⤢ Skalieren</button>
+          </div>
+          <div className="transform-fields">
+            {transformMode !== 'scale' ? (['X','Y','Z'] as const).map((axis, i) => <label key={axis} className="transform-field">{axis}{transformMode === 'move' ? ' mm' : ' °'}<input type="number" step={transformMode === 'move' ? '1' : '5'} value={transformMode === 'move' ? modelTransform.position[i] : modelTransform.rotation[i]} onChange={(event) => { const value = Number(event.target.value); setModelTransform((current) => transformMode === 'move' ? { ...current, position: current.position.map((v, index) => index === i ? value : v) as [number,number,number] } : { ...current, rotation: current.rotation.map((v, index) => index === i ? value : v) as [number,number,number] }); }} /></label>) : <label className="transform-field">Faktor<input type="number" min="0.01" max="100" step="0.1" value={modelTransform.scale} onChange={(event) => setModelTransform((current) => ({ ...current, scale: Number(event.target.value) }))} /></label>}
+            <button type="button" className="tool apply-transform" disabled={!stl || busy || status !== 'ready'} onClick={async () => { if (!client.current) return; setBusy(true); setOperationError(null); setMessage('OpenCascade wendet die Transformation an und erzeugt STL, STEP und 3MF neu …'); try { const result = await client.current.createPrimitive(structuredClone(params), modelTransform); if (result.type !== 'primitive-result') throw new Error(result.message); setStl(result.stl); setCadFaces(result.faces ?? []); setCadEdges(result.edges ?? []); setStep(result.step); setThreeMf(result.threeMf); setBuiltParams(structuredClone(params)); setBuiltTransform(structuredClone(modelTransform)); setSelectedCadFace(null); setSelectedCadEdge(null); setMessage('Transformation im OpenCascade-Kern übernommen. STL, STEP und 3MF wurden neu erzeugt.'); } catch (error) { const message = error instanceof Error ? error.message : String(error); setOperationError(message); } finally { setBusy(false); } }}>Transformation anwenden & exportieren</button>
+          </div>
+        </div>
         <div className="viewport" ref={viewportRef} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file) void importFile(file); }}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
         <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL, STEP oder 3MF exportierst.' : message)}</p><div className={(selectedCadFace || selectedCadEdge) ? 'face-selection active' : 'face-selection'} aria-live="polite">{selectedCadEdge ? <><b>Kante {selectedCadEdge.edgeId + 1} ausgewählt</b><span>Kurventyp: {selectedCadEdge.curveType}</span><span>Exakte Kantenlänge: {selectedCadEdge.length.toFixed(3)} mm</span><span>Richtung: X {selectedCadEdge.direction[0].toFixed(3)} · Y {selectedCadEdge.direction[1].toFixed(3)} · Z {selectedCadEdge.direction[2].toFixed(3)}</span><span>Start: ({selectedCadEdge.start.map((v) => v.toFixed(2)).join(', ')}) mm</span><span>Ende: ({selectedCadEdge.end.map((v) => v.toFixed(2)).join(', ')}) mm</span>{params.kind === 'box' && selectedCadEdge.curveType === 'LINE' && <><label className="field-label">Neue Kantenlänge (mm)<input type="number" min="0.1" max="2000" step="0.1" value={edgeTargetLength} placeholder={selectedCadEdge.length.toFixed(2)} onChange={(event) => setEdgeTargetLength(event.target.value)} /></label><button className="tool face-color-toggle" disabled={!edgeTargetLength || busy} onClick={applySelectedEdgeLength}>Maß übernehmen und Quader neu berechnen</button></>}<button className="tool face-color-toggle" onClick={() => setShowEdgeColorPicker((value) => !value)}>{showEdgeColorPicker ? 'Farbwahl schließen' : 'Farbe dieser Kante ändern?'}</button>{showEdgeColorPicker && <label className="face-color-control">Neue Kantenfarbe<input type="color" value={selectedEdgeColor} onChange={(event) => { setSelectedEdgeColor(event.target.value); if (selectedEdgeMeshRef.current) (selectedEdgeMeshRef.current.material as THREE.LineBasicMaterial).color.set(event.target.value); }} /></label>}<small>Die Länge stammt direkt aus der OpenCascade-Kante. Bei gekrümmten Kanten ist die Richtung die Sehne zwischen Start- und Endpunkt.</small></> : selectedCadFace ? <><b>Fläche {selectedCadFace.faceId + 1} ausgewählt</b><span>Flächentyp: {selectedCadFace.surfaceType}</span><span>Fläche: {selectedCadFace.area.toFixed(2)} mm²</span><span>Achsenrichtung / Normale: X {selectedCadFace.normal[0].toFixed(2)} · Y {selectedCadFace.normal[1].toFixed(2)} · Z {selectedCadFace.normal[2].toFixed(2)}</span><span>Ausdehnung: X {selectedCadFace.dimensions[0].toFixed(2)} · Y {selectedCadFace.dimensions[1].toFixed(2)} · Z {selectedCadFace.dimensions[2].toFixed(2)} mm</span><button className="tool face-color-toggle" onClick={() => setShowFaceColorPicker((value) => !value)}>{showFaceColorPicker ? 'Farbwahl schließen' : 'Farbe dieser Fläche ändern?'}</button>{showFaceColorPicker && <label className="face-color-control">Neue Flächenfarbe<input type="color" value={selectedFaceColor} onChange={(event) => { selectedFaceColorRef.current = event.target.value; setSelectedFaceColor(event.target.value); if (selectedFaceMeshRef.current) (selectedFaceMeshRef.current.material as THREE.MeshStandardMaterial).color.set(event.target.value); }} /></label>}<small>Die Flächennormale zeigt die Ausrichtung. Die Ausdehnung ist die räumliche Bounding-Box, keine einzelne Kantenlänge.</small></> : <span>{cadEdges?.length ? `${cadEdges.length} echte OpenCascade-Kanten und ${cadFaces?.length ?? 0} Flächen · Klicke eine Kante oder Fläche an.` : cadFaces?.length ? `${cadFaces.length} echte OpenCascade-Flächen · Klicke eine Fläche an.` : 'Keine B-Rep-Topologie verfügbar.'}</span>}</div></div>
       </section>
