@@ -28,7 +28,7 @@ export type CadWorkerCommand =
   | { type: 'create-primitive'; parameters: PrimitiveParameters }
   | { type: 'create-figure'; document: FigureCadDocument };
 export type CadWorkerRequest = ({ id: number } & CadWorkerCommand);
-export type CadFaceMesh = { faceId: number; surfaceType: string; vertices: number[]; triangles: number[]; area: number };
+export type CadFaceMesh = { faceId: number; surfaceType: string; vertices: number[]; triangles: number[]; area: number; normal: [number, number, number]; dimensions: [number, number, number] };
 export type CadWorkerResponse =
   | { id: number; type: 'status'; status: CadKernelStatus; message: string }
   | { id: number; type: 'operation-error'; status: 'ready'; message: string }
