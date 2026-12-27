@@ -409,6 +409,7 @@ export default function App() {
         setStep(result.step);
         setThreeMf(result.threeMf);
         setBuiltParams(snapshot);
+        setBuiltTransform(structuredClone(modelTransform));
         setBuiltFigureJson(null);
         setMessage(result.message);
       } else {
