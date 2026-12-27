@@ -132,8 +132,25 @@ export default function App() {
     const key = new THREE.DirectionalLight(0xffffff, 2.2);
     key.position.set(80, 120, 100);
     scene.add(key);
-    scene.add(new THREE.GridHelper(240, 24, 0x536575, 0x293a49));
-    scene.add(new THREE.AxesHelper(55));
+    const buildPlate = new THREE.Mesh(
+      new THREE.PlaneGeometry(220, 220),
+      new THREE.MeshStandardMaterial({ color: '#30383b', metalness: 0.12, roughness: 0.88, side: THREE.DoubleSide })
+    );
+    buildPlate.position.z = -0.35;
+    scene.add(buildPlate);
+    const bedGrid = new THREE.GridHelper(220, 44, 0x9aa7a7, 0x596568);
+    bedGrid.rotation.x = Math.PI / 2;
+    bedGrid.position.z = -0.18;
+    scene.add(bedGrid);
+    const bedBorderPoints = [
+      new THREE.Vector3(-110, -110, -0.12), new THREE.Vector3(110, -110, -0.12),
+      new THREE.Vector3(110, 110, -0.12), new THREE.Vector3(-110, 110, -0.12),
+      new THREE.Vector3(-110, -110, -0.12)
+    ];
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(bedBorderPoints), new THREE.LineBasicMaterial({ color: '#42bca9' })));
+    const axes = new THREE.AxesHelper(65);
+    axes.position.set(-110, -110, 0);
+    scene.add(axes);
     sceneRef.current = scene;
     cameraRef.current = camera;
     rendererRef.current = renderer;
@@ -192,6 +209,7 @@ export default function App() {
         const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#91cbd4', metalness: 0.18, roughness: 0.42, side: THREE.DoubleSide }));
         mesh.userData.occtFaceId = face.faceId; mesh.userData.occtFace = face; group.add(mesh);
       }
+      group.position.z = -(bounds.min.z - center.z);
       preview = group;
       const radius = Math.max(bounds.getSize(new THREE.Vector3()).length() / 2, 10);
       cameraRef.current.position.set(radius * 2.2, radius * 1.8, radius * 2.4);
@@ -199,7 +217,11 @@ export default function App() {
     } else {
       const geometry = new STLLoader().parse(stl.slice(0)); geometry.computeVertexNormals(); geometry.computeBoundingBox();
       const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#91cbd4', metalness: 0.18, roughness: 0.42 }));
-      geometry.computeBoundingSphere(); mesh.position.sub(geometry.boundingSphere?.center ?? new THREE.Vector3()); preview = mesh;
+      geometry.computeBoundingSphere();
+      const center = geometry.boundingSphere?.center ?? new THREE.Vector3();
+      mesh.position.sub(center);
+      if (geometry.boundingBox) mesh.position.z += -(geometry.boundingBox.min.z - center.z);
+      preview = mesh;
       const radius = Math.max(geometry.boundingSphere?.radius ?? 50, 10);
       cameraRef.current.position.set(radius * 2.2, radius * 1.8, radius * 2.4);
       cameraRef.current.near = Math.max(radius / 100, 0.01); cameraRef.current.far = radius * 100;
@@ -783,7 +805,7 @@ ${aiDescription}`;
         <div className="export-row"><button className="tool" disabled={!stl || busy || modelOutOfDate} onClick={() => download(stl, 'stl')}>STL</button><button className="tool" disabled={!step || busy || modelOutOfDate} onClick={() => download(step, 'step')}>STEP</button><button className="tool" disabled={!threeMf || busy || modelOutOfDate} onClick={() => download(threeMf, '3mf')}>3MF</button></div>
       </aside>
       <section className="viewport-panel">
-        <div className="viewport-head"><div><b>{names[params.kind]}</b><span> · OpenCascade B-Rep</span></div><span className="unit-tag">{modelOutOfDate ? 'Änderungen noch nicht berechnet' : 'Einheit: mm'}</span></div>
+        <div className="viewport-head"><div><b>{names[params.kind]}</b><span> · OpenCascade B-Rep</span></div><div className="viewport-tools"><button type="button" className="tool" onClick={() => { if (cameraRef.current && controlsRef.current) { cameraRef.current.position.set(260, 230, 280); controlsRef.current.target.set(0, 0, 25); controlsRef.current.update(); } }}>3D-Ansicht</button><button type="button" className="tool" onClick={() => { if (cameraRef.current && controlsRef.current) { cameraRef.current.position.set(0, 0, 360); controlsRef.current.target.set(0, 0, 0); controlsRef.current.update(); } }}>Oben</button><button type="button" className="tool" onClick={() => { if (cameraRef.current && controlsRef.current) { cameraRef.current.position.set(0, -360, 80); controlsRef.current.target.set(0, 0, 30); controlsRef.current.update(); } }}>Vorne</button><span className="unit-tag">{modelOutOfDate ? 'Änderungen noch nicht berechnet' : 'Bauplatte 220 × 220 mm · mm'}</span></div></div>
         <div className="viewport" ref={viewportRef} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file) void importFile(file); }}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
         <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL, STEP oder 3MF exportierst.' : message)}</p><div className={(selectedCadFace || selectedCadEdge) ? 'face-selection active' : 'face-selection'} aria-live="polite">{selectedCadEdge ? <><b>Kante {selectedCadEdge.edgeId + 1} ausgewählt</b><span>Kurventyp: {selectedCadEdge.curveType}</span><span>Exakte Kantenlänge: {selectedCadEdge.length.toFixed(3)} mm</span><span>Richtung: X {selectedCadEdge.direction[0].toFixed(3)} · Y {selectedCadEdge.direction[1].toFixed(3)} · Z {selectedCadEdge.direction[2].toFixed(3)}</span><span>Start: ({selectedCadEdge.start.map((v) => v.toFixed(2)).join(', ')}) mm</span><span>Ende: ({selectedCadEdge.end.map((v) => v.toFixed(2)).join(', ')}) mm</span><button className="tool face-color-toggle" onClick={() => setShowEdgeColorPicker((value) => !value)}>{showEdgeColorPicker ? 'Farbwahl schließen' : 'Farbe dieser Kante ändern?'}</button>{showEdgeColorPicker && <label className="face-color-control">Neue Kantenfarbe<input type="color" value={selectedEdgeColor} onChange={(event) => { setSelectedEdgeColor(event.target.value); if (selectedEdgeMeshRef.current) (selectedEdgeMeshRef.current.material as THREE.LineBasicMaterial).color.set(event.target.value); }} /></label>}<small>Die Länge stammt direkt aus der OpenCascade-Kante. Bei gekrümmten Kanten ist die Richtung die Sehne zwischen Start- und Endpunkt.</small></> : selectedCadFace ? <><b>Fläche {selectedCadFace.faceId + 1} ausgewählt</b><span>Flächentyp: {selectedCadFace.surfaceType}</span><span>Fläche: {selectedCadFace.area.toFixed(2)} mm²</span><span>Achsenrichtung / Normale: X {selectedCadFace.normal[0].toFixed(2)} · Y {selectedCadFace.normal[1].toFixed(2)} · Z {selectedCadFace.normal[2].toFixed(2)}</span><span>Ausdehnung: X {selectedCadFace.dimensions[0].toFixed(2)} · Y {selectedCadFace.dimensions[1].toFixed(2)} · Z {selectedCadFace.dimensions[2].toFixed(2)} mm</span><button className="tool face-color-toggle" onClick={() => setShowFaceColorPicker((value) => !value)}>{showFaceColorPicker ? 'Farbwahl schließen' : 'Farbe dieser Fläche ändern?'}</button>{showFaceColorPicker && <label className="face-color-control">Neue Flächenfarbe<input type="color" value={selectedFaceColor} onChange={(event) => { selectedFaceColorRef.current = event.target.value; setSelectedFaceColor(event.target.value); if (selectedFaceMeshRef.current) (selectedFaceMeshRef.current.material as THREE.MeshStandardMaterial).color.set(event.target.value); }} /></label>}<small>Die Flächennormale zeigt die Ausrichtung. Die Ausdehnung ist die räumliche Bounding-Box, keine einzelne Kantenlänge.</small></> : <span>{cadEdges?.length ? `${cadEdges.length} echte OpenCascade-Kanten und ${cadFaces?.length ?? 0} Flächen · Klicke eine Kante oder Fläche an.` : cadFaces?.length ? `${cadFaces.length} echte OpenCascade-Flächen · Klicke eine Fläche an.` : 'Keine B-Rep-Topologie verfügbar.'}</span>}</div></div>
       </section>
