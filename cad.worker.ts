@@ -6,7 +6,7 @@ import { setOC, makeBaseBox, makeCylinder, makeSphere, draw, compoundShapes } fr
 // @ts-ignore replicad-threads ships its runtime bundle without TypeScript declarations.
 import { makeThread, metricThreadConfig } from 'replicad-threads';
 import { strToU8, zipSync } from 'fflate';
-import type { CadFaceMesh, CadWorkerRequest, CadWorkerResponse, PrimitiveParameters } from './kernelTypes';
+import type { CadEdgeData, CadFaceMesh, CadWorkerRequest, CadWorkerResponse, PrimitiveParameters } from './kernelTypes';
 import { validateFigureCadDocument } from './figureTypes';
 
 const scope = self as DedicatedWorkerGlobalScope;
@@ -518,7 +518,7 @@ scope.onmessage = async (event: MessageEvent<CadWorkerRequest>) => {
     const response: CadWorkerResponse = {
       id: request.id, type: 'primitive-result', status: 'ready',
       message: resultMessage,
-      stl, step, threeMf, faces,
+      stl, step, threeMf, faces, edges,
     };
     scope.postMessage(response, [stl, step, threeMf]);
   } catch (error) {
