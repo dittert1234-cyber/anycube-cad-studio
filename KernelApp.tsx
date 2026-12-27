@@ -99,6 +99,17 @@ export default function App() {
   const [waveSpeedId, setWaveSpeedId] = useState('');
   const [waveSpeedStatus, setWaveSpeedStatus] = useState('Noch kein Bild-zu-3D-Auftrag gestartet.');
   const [waveSpeedDetails, setWaveSpeedDetails] = useState('');
+  const [spardoseDiameter, setSpardoseDiameter] = useState(50);
+  const [spardoseHeight, setSpardoseHeight] = useState(90);
+  const [spardoseWall, setSpardoseWall] = useState(2.4);
+  const [spardoseBottom, setSpardoseBottom] = useState(3);
+  const [spardoseThread, setSpardoseThread] = useState<ThreadSize>('M12');
+  const [spardoseThreadDepth, setSpardoseThreadDepth] = useState(8);
+  const [spardoseBusy, setSpardoseBusy] = useState(false);
+  const [spardoseLidStl, setSpardoseLidStl] = useState<ArrayBuffer | null>(null);
+  const [spardoseLidStep, setSpardoseLidStep] = useState<ArrayBuffer | null>(null);
+  const [spardoseLid3mf, setSpardoseLid3mf] = useState<ArrayBuffer | null>(null);
+  const [spardoseStatus, setSpardoseStatus] = useState('Spardosen-Vorlage bereit.');
   const modelOutOfDate = builtFigureJson !== null
     ? builtFigureJson !== figureJson
     : builtParams !== null && JSON.stringify(builtParams) !== JSON.stringify(params);
@@ -577,6 +588,63 @@ export default function App() {
     }
   };
 
+  const createSpardose = async () => {
+    if (!client.current || status !== 'ready' || busy || spardoseBusy) return;
+    const nominalThread = Number(spardoseThread.slice(1));
+    const pitchBySize: Record<ThreadSize, number> = { M3: 0.5, M4: 0.7, M5: 0.8, M6: 1, M8: 1.25, M10: 1.5, M12: 1.75 };
+    const minimumThread = pitchBySize[spardoseThread] * 2;
+    if (spardoseDiameter < nominalThread + spardoseWall * 2 + 4) {
+      setSpardoseStatus('Der Dosen-Durchmesser ist für dieses Gewinde und die Wandstärke zu klein.');
+      return;
+    }
+    if (spardoseHeight <= spardoseBottom + spardoseThreadDepth + 5 || spardoseThreadDepth < minimumThread) {
+      setSpardoseStatus(`Bitte Höhe und Gewindetiefe prüfen. Gewindetiefe mindestens ${minimumThread.toFixed(2)} mm.`);
+      return;
+    }
+    setSpardoseBusy(true);
+    setOperationError(null);
+    setSpardoseStatus('Dosenkörper wird als Hohlkörper mit Gewindehals berechnet …');
+    try {
+      const body: PrimitiveParameters = {
+        kind: 'cylinder', width: spardoseDiameter, depth: spardoseDiameter, height: spardoseHeight, diameter: spardoseDiameter,
+        edgeTreatment: 'none', edgeAmount: 1, holes: [],
+        thread: { mode: 'internal', size: spardoseThread, x: 0, y: 0, z: spardoseHeight - spardoseThreadDepth, depth: spardoseThreadDepth },
+        hollow: { wallThickness: spardoseWall, bottomThickness: spardoseBottom, openTop: true },
+        sketchPoints: [], booleanOperation: null,
+      };
+      const bodyResult = await client.current.createPrimitive(body);
+      if (bodyResult.type !== 'primitive-result') throw new Error(bodyResult.message);
+      setSpardoseStatus('Dosenkörper fertig. Passender Schraubdeckel wird berechnet …');
+      const lid: PrimitiveParameters = {
+        kind: 'cylinder', width: nominalThread, depth: nominalThread, height: spardoseThreadDepth, diameter: nominalThread,
+        edgeTreatment: 'none', edgeAmount: 1, holes: [],
+        thread: { mode: 'external', size: spardoseThread, z: 0, depth: spardoseThreadDepth },
+        hollow: null, sketchPoints: [],
+        booleanOperation: { operation: 'union', kind: 'cylinder', width: spardoseDiameter, depth: spardoseDiameter, height: 3, diameter: spardoseDiameter, x: 0, y: 0, z: spardoseThreadDepth },
+      };
+      const lidResult = await client.current.createPrimitive(lid);
+      if (lidResult.type !== 'primitive-result') throw new Error(lidResult.message);
+      setStl(bodyResult.stl);
+      setStep(bodyResult.step);
+      setThreeMf(bodyResult.threeMf);
+      setBuiltParams(body);
+      setBuiltFigureJson(null);
+      setCadFaces(bodyResult.faces ?? []);
+      setCadEdges(bodyResult.edges ?? []);
+      setSpardoseLidStl(lidResult.stl);
+      setSpardoseLidStep(lidResult.step);
+      setSpardoseLid3mf(lidResult.threeMf);
+      setSpardoseStatus(`Fertig: Dosenkörper Ø ${spardoseDiameter} × ${spardoseHeight} mm und separater Deckel mit ${spardoseThread}-Gewinde berechnet. Beide Teile sind einzeln exportierbar.`);
+      setMessage('Spardose mit separatem Schraubdeckel berechnet. Bitte Gewindepassung vor dem Seriendruck mit einem Teststück prüfen.');
+    } catch (error) {
+      const errorText = error instanceof Error ? error.message : String(error);
+      setSpardoseStatus('Fehler: ' + errorText);
+      setOperationError(errorText);
+    } finally {
+      setSpardoseBusy(false);
+    }
+  };
+
   const download = (data: ArrayBuffer | null, extension: 'stl' | 'step' | '3mf') => {
     if (!data) return;
     const mime = extension === 'stl' ? 'model/stl' : extension === 'step' ? 'application/step' : 'application/vnd.ms-package.3dmanufacturing-3dmodel+xml';
@@ -913,6 +981,23 @@ ${aiDescription}`;
           </>}
           {params.kind === 'sphere' && <p className="small-note">Die Kugel wird als geschlossene Hohlkugel mit gleichmäßiger Wandstärke erzeugt.</p>}
         </>}
+        <div className="section-rule" /><p className="eyebrow">SPARDOSE · PARAMETRISCH</p>
+        <p className="small-note">Erzeugt einen hohlen Dosenkörper mit Gewindehals und einen separaten Schraubdeckel. Beide Bauteile werden einzeln als CAD-Volumenkörper berechnet.</p>
+        <div className="hole-draft">
+          <label className="field-label">Außendurchmesser Dose (mm)<input type="number" min="20" max="2000" step="1" value={spardoseDiameter} onChange={(e) => setSpardoseDiameter(Math.max(20, Number(e.target.value) || 20))} /></label>
+          <label className="field-label">Dosenhöhe (mm)<input type="number" min="20" max="2000" step="1" value={spardoseHeight} onChange={(e) => setSpardoseHeight(Math.max(20, Number(e.target.value) || 20))} /></label>
+          <label className="field-label">Wandstärke (mm)<input type="number" min="1" max="20" step="0.1" value={spardoseWall} onChange={(e) => setSpardoseWall(Math.max(1, Number(e.target.value) || 1))} /></label>
+          <label className="field-label">Bodenstärke (mm)<input type="number" min="1" max="20" step="0.1" value={spardoseBottom} onChange={(e) => setSpardoseBottom(Math.max(1, Number(e.target.value) || 1))} /></label>
+          <label className="field-label">Gewindegröße<select value={spardoseThread} onChange={(e) => setSpardoseThread(e.target.value as ThreadSize)}>{(['M3','M4','M5','M6','M8','M10','M12'] as ThreadSize[]).map((size) => <option key={size} value={size}>{size}</option>)}</select></label>
+          <label className="field-label">Gewindelänge (mm)<input type="number" min="2" max="50" step="0.5" value={spardoseThreadDepth} onChange={(e) => setSpardoseThreadDepth(Math.max(2, Number(e.target.value) || 2))} /></label>
+        </div>
+        <button className="tool add-hole" disabled={spardoseBusy || busy || status !== 'ready'} onClick={() => void createSpardose()}>{spardoseBusy ? 'Spardose wird berechnet …' : 'Spardose + passenden Deckel erstellen'}</button>
+        <p className="small-note">{spardoseStatus}</p>
+        <div className="export-row">
+          <button className="tool" disabled={!spardoseLidStl} onClick={() => download(spardoseLidStl, 'stl')}>Deckel STL</button>
+          <button className="tool" disabled={!spardoseLidStep} onClick={() => download(spardoseLidStep, 'step')}>Deckel STEP</button>
+          <button className="tool" disabled={!spardoseLid3mf} onClick={() => download(spardoseLid3mf, '3mf')}>Deckel 3MF</button>
+        </div>
         <div className="section-rule" /><p className="eyebrow">METRISCHE GEWINDE · NEU</p>
         <p className="small-note">Erzeugt echte schraubenförmige ISO-Metrik-Außen- und Innengewinde als 3D-Volumengeometrie. Außengewinde auf Zylindern, Innengewinde in Quadern und Zylindern.</p>
         <label className="field-label">Gewindeart<select value={threadMode} onChange={(e) => setThreadMode(e.target.value as 'external' | 'internal')}><option value="external">Außengewinde</option><option value="internal">Innengewinde</option></select></label>
