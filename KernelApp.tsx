@@ -86,6 +86,15 @@ export default function App() {
   const [importStatus, setImportStatus] = useState('Noch keine Datei importiert.');
   const [builtParams, setBuiltParams] = useState<PrimitiveParameters | null>(null);
   const [figureJson, setFigureJson] = useState('');
+  const [assemblyPartName, setAssemblyPartName] = useState('Neues Bauteil');
+  const [assemblyPartKind, setAssemblyPartKind] = useState<'box' | 'cylinder' | 'sphere'>('box');
+  const [assemblyPartMode, setAssemblyPartMode] = useState<'separate' | 'union'>('separate');
+  const [assemblyPartWidth, setAssemblyPartWidth] = useState(20);
+  const [assemblyPartDepth, setAssemblyPartDepth] = useState(20);
+  const [assemblyPartHeight, setAssemblyPartHeight] = useState(10);
+  const [assemblyPartX, setAssemblyPartX] = useState(0);
+  const [assemblyPartY, setAssemblyPartY] = useState(0);
+  const [assemblyPartZ, setAssemblyPartZ] = useState(0);
   const [constructionType, setConstructionType] = useState<'angle' | 'knob' | 'grip' | 'clamp' | 'towel'>('angle');
   const [construction, setConstruction] = useState({ length: 80, width: 30, height: 50, thickness: 5, angle: 90, diameter: 24, spacing: 100, gap: 25 });
   const [builtFigureJson, setBuiltFigureJson] = useState<string | null>(null);
@@ -776,6 +785,36 @@ ${aiDescription}`;
     void navigator.clipboard.writeText(prompt).then(() => setAiNotice('Figuren-CAD-Prompt kopiert. In ChatGPT einfügen und bei Bedarf ein Referenzbild mitsenden.')).catch(() => setAiNotice('Kopieren nicht möglich. Prompt bitte manuell kopieren.'));
   };
 
+  const readAssemblyDocument = (): FigureCadDocument | null => {
+    try {
+      const parsed: unknown = JSON.parse(figureJson.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
+      const result = validateFigureCadDocument(parsed);
+      return result.valid ? result.document : null;
+    } catch { return null; }
+  };
+
+  const addAssemblyPart = () => {
+    const current = readAssemblyDocument();
+    if (!current) { setAiNotice('Bitte zuerst ein gültiges Baugruppen-JSON laden oder eine Vorlage erzeugen.'); return; }
+    if (current.parts.length >= 100) { setAiNotice('Maximal 100 Bauteile pro Baugruppe.'); return; }
+    const baseId = assemblyPartName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'teil';
+    let id = baseId, suffix = 2;
+    while (current.parts.some((part) => part.id === id)) id = baseId + '-' + suffix++;
+    const dimensions = assemblyPartKind === 'box' ? { width: assemblyPartWidth, depth: assemblyPartDepth, height: assemblyPartHeight } :
+      assemblyPartKind === 'cylinder' ? { diameter: assemblyPartWidth, height: assemblyPartHeight } : { diameter: assemblyPartWidth };
+    const part: FigurePart = { id, name: assemblyPartName.trim() || 'Neues Bauteil', kind: assemblyPartKind, dimensions,
+      position: { x: assemblyPartX, y: assemblyPartY, z: assemblyPartZ }, rotation: { x: 0, y: 0, z: 0 }, parentId: null, assembly: assemblyPartMode };
+    setFigureJson(JSON.stringify({ ...current, parts: [...current.parts, part] }, null, 2));
+    setAiNotice('Bauteil „' + part.name + '“ hinzugefügt. Baugruppe anschließend neu berechnen.');
+  };
+  const removeAssemblyPart = (partId: string) => {
+    const current = readAssemblyDocument();
+    if (!current) return;
+    const remaining = current.parts.filter((part) => part.id !== partId).map((part) => part.parentId === partId ? { ...part, parentId: null } : part);
+    setFigureJson(JSON.stringify({ ...current, parts: remaining }, null, 2));
+    setAiNotice('Bauteil entfernt. Verknüpfte Unterteile wurden auf Hauptebene gesetzt.');
+  };
+
   const createFigure = async (jsonInput = figureJson) => {
     if (!client.current || status !== 'ready' || busy) return;
     try {
@@ -1103,6 +1142,27 @@ ${aiDescription}`;
         <div className="section-rule" /><p className="eyebrow">FIGUREN-CAD · MEHRTEILIGE MODELLE</p>
         <p className="small-note">Erzeuge Figuren aus einzelnen Grundkörpern. Kopf, Körper, Arme, Beine und Zubehör können unabhängig positioniert und gedreht werden. Für organische Freiformen ist diese erste Ausbaustufe noch nicht gedacht.</p>
         <button className="tool ai-action" disabled={!aiDescription.trim()} onClick={buildFigurePrompt}>Figuren-CAD-Prompt kopieren</button>
+        <div className="section-rule" /><p className="eyebrow">BAUGRUPPEN-EDITOR</p>
+        <p className="small-note">Einzelteile ergänzen und als separates Druckteil oder verschmolzenen Körper definieren. Positionen in mm.</p>
+        {readAssemblyDocument() && <>
+          <p className="small-note">Baugruppe: {readAssemblyDocument()!.name} · {readAssemblyDocument()!.parts.length} Teile · {readAssemblyDocument()!.parts.filter((part) => part.assembly === 'separate').length} separate Druckteile</p>
+          <div className="assembly-parts">{readAssemblyDocument()!.parts.map((part) => <div className="assembly-part" key={part.id}>
+            <span><strong>{part.name}</strong><small>{part.kind} · {part.assembly === 'separate' ? 'Separat' : 'Verschmelzen'} · X {part.position.x} / Y {part.position.y} / Z {part.position.z} mm</small></span>
+            <button type="button" className="tool" onClick={() => removeAssemblyPart(part.id)}>Entfernen</button>
+          </div>)}</div>
+        </>}
+        <div className="hole-draft">
+          <label className="field-label">Bauteilname<input value={assemblyPartName} onChange={(e) => setAssemblyPartName(e.target.value)} /></label>
+          <label className="field-label">Grundform<select value={assemblyPartKind} onChange={(e) => setAssemblyPartKind(e.target.value as typeof assemblyPartKind)}><option value="box">Quader</option><option value="cylinder">Zylinder</option><option value="sphere">Kugel</option></select></label>
+          <label className="field-label">Bauart<select value={assemblyPartMode} onChange={(e) => setAssemblyPartMode(e.target.value as typeof assemblyPartMode)}><option value="separate">Eigenes Druckteil</option><option value="union">Mit Hauptkörper verbinden</option></select></label>
+          <label className="field-label">{assemblyPartKind === 'box' ? 'Breite (mm)' : 'Durchmesser (mm)'}<input type="number" min="0.5" step="0.5" value={assemblyPartWidth} onChange={(e) => setAssemblyPartWidth(Math.max(0.5, Number(e.target.value) || 0.5))} /></label>
+          {assemblyPartKind === 'box' && <label className="field-label">Tiefe (mm)<input type="number" min="0.5" step="0.5" value={assemblyPartDepth} onChange={(e) => setAssemblyPartDepth(Math.max(0.5, Number(e.target.value) || 0.5))} /></label>}
+          {assemblyPartKind !== 'sphere' && <label className="field-label">Höhe (mm)<input type="number" min="0.5" step="0.5" value={assemblyPartHeight} onChange={(e) => setAssemblyPartHeight(Math.max(0.5, Number(e.target.value) || 0.5))} /></label>}
+          <label className="field-label">Position X (mm)<input type="number" step="0.5" value={assemblyPartX} onChange={(e) => setAssemblyPartX(Number(e.target.value))} /></label>
+          <label className="field-label">Position Y (mm)<input type="number" step="0.5" value={assemblyPartY} onChange={(e) => setAssemblyPartY(Number(e.target.value))} /></label>
+          <label className="field-label">Position Z (mm)<input type="number" step="0.5" value={assemblyPartZ} onChange={(e) => setAssemblyPartZ(Number(e.target.value))} /></label>
+        </div>
+        <button type="button" className="tool add-hole" onClick={addAssemblyPart} disabled={!readAssemblyDocument()}>Bauteil zur Baugruppe hinzufügen</button>
         <label className="field-label">Figuren-CAD-JSON<textarea className="ai-textarea ai-json" rows={10} value={figureJson} onChange={(e) => setFigureJson(e.target.value)} placeholder='{"schema":"anycube.figure","version":1,"name":"Figur","units":"mm","targetHeight":120,"parts":[...]}' /></label>
         <button className="primary" disabled={!figureJson.trim() || status !== 'ready' || busy} onClick={() => createFigure()}>{busy ? 'Figur wird berechnet …' : 'Figur als 3D-Modell erstellen'}</button>        <div className="section-rule" /><p className="eyebrow">BUILD123D · ONLINE-TESTSERVER</p>
         <p className="small-note">Verbinde den separat gehosteten Python-CAD-Kern. Der Test sendet deine Figuren-Teile an den Server und lädt das Ergebnis als STL/STEP in diese Arbeitsfläche.</p>
