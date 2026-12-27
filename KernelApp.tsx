@@ -478,14 +478,14 @@ ${aiDescription}`;
   const createFigureWithBuild123d = async () => {
     if (busy) return;
     try {
-      const normalized = figureJson.trim().replace(/^\\x60{3}(?:json)?\\s*/i, '').replace(/\\s*\\x60{3}$/, '');
+      const normalized = figureJson.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, '');
       const parsed: unknown = JSON.parse(normalized);
       const validation = validateFigureCadDocument(parsed);
       if (!validation.valid) throw new Error(validation.errors.join(' '));
       const document = validation.document;
       if (!build123dUrl.trim()) throw new Error('Bitte zuerst die Render-Server-Adresse eintragen.');
       setBusy(true); setOperationError(null); setBuild123dStatus('build123d berechnet das Modell …');
-      const response = await fetch(build123dUrl.trim().replace(/\\/$/, '') + '/model', {
+      const response = await fetch(build123dUrl.trim().replace(/\/$/, '') + '/model', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ schema: 'anycube.build123d', version: 1, name: document.name, units: 'mm',
           parts: document.parts.map((part) => ({
@@ -513,7 +513,7 @@ ${aiDescription}`;
     try {
       if (!build123dUrl.trim()) throw new Error('Bitte die Render-Server-Adresse eintragen.');
       setBuild123dStatus('Verbindung wird geprüft …');
-      const response = await fetch(build123dUrl.trim().replace(/\\/$/, '') + '/health');
+      const response = await fetch(build123dUrl.trim().replace(/\/$/, '') + '/health');
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const result = await response.json() as { status?: string; engine?: string; version?: string };
       if (result.status !== 'ok' || result.engine !== 'build123d') throw new Error('Unerwartete Serverantwort.');
