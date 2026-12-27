@@ -92,6 +92,12 @@ export default function App() {
   const [assemblyPartWidth, setAssemblyPartWidth] = useState(20);
   const [assemblyPartDepth, setAssemblyPartDepth] = useState(20);
   const [assemblyPartHeight, setAssemblyPartHeight] = useState(10);
+  const [assemblyThreadEnabled, setAssemblyThreadEnabled] = useState(false);
+  const [assemblyThreadMode, setAssemblyThreadMode] = useState<'internal' | 'external'>('internal');
+  const [assemblyThreadSize, setAssemblyThreadSize] = useState<ThreadSize>('M8');
+  const [assemblyThreadDepth, setAssemblyThreadDepth] = useState(8);
+  const [assemblyThreadStart, setAssemblyThreadStart] = useState(1);
+  const [assemblyThreadClearance, setAssemblyThreadClearance] = useState(0.2);
   const [assemblyPartX, setAssemblyPartX] = useState(0);
   const [assemblyPartY, setAssemblyPartY] = useState(0);
   const [assemblyPartZ, setAssemblyPartZ] = useState(0);
@@ -803,7 +809,9 @@ ${aiDescription}`;
     const dimensions = assemblyPartKind === 'box' ? { width: assemblyPartWidth, depth: assemblyPartDepth, height: assemblyPartHeight } :
       assemblyPartKind === 'cylinder' ? { diameter: assemblyPartWidth, height: assemblyPartHeight } : { diameter: assemblyPartWidth };
     const part: FigurePart = { id, name: assemblyPartName.trim() || 'Neues Bauteil', kind: assemblyPartKind, dimensions,
-      position: { x: assemblyPartX, y: assemblyPartY, z: assemblyPartZ }, rotation: { x: 0, y: 0, z: 0 }, parentId: null, assembly: assemblyPartMode };
+      position: { x: assemblyPartX, y: assemblyPartY, z: assemblyPartZ }, rotation: { x: 0, y: 0, z: 0 }, parentId: null,
+      thread: assemblyThreadEnabled && assemblyPartKind === 'cylinder' ? { mode: assemblyThreadMode, size: assemblyThreadSize, depth: assemblyThreadDepth, startZ: assemblyThreadStart, clearance: assemblyThreadClearance } : null,
+      assembly: assemblyPartMode };
     setFigureJson(JSON.stringify({ ...current, parts: [...current.parts, part] }, null, 2));
     setAiNotice('Bauteil „' + part.name + '“ hinzugefügt. Baugruppe anschließend neu berechnen.');
   };
@@ -1162,6 +1170,19 @@ ${aiDescription}`;
           <label className="field-label">Position Y (mm)<input type="number" step="0.5" value={assemblyPartY} onChange={(e) => setAssemblyPartY(Number(e.target.value))} /></label>
           <label className="field-label">Position Z (mm)<input type="number" step="0.5" value={assemblyPartZ} onChange={(e) => setAssemblyPartZ(Number(e.target.value))} /></label>
         </div>
+        {assemblyPartKind === 'cylinder' && <div className="thread-assembly-settings">
+          <label className="check-row"><input type="checkbox" checked={assemblyThreadEnabled} onChange={(e) => setAssemblyThreadEnabled(e.target.checked)} /> Echtes metrisches Gewinde erzeugen</label>
+          {assemblyThreadEnabled && <>
+            <div className="field-grid">
+              <label className="field-label">Gewindeart<select value={assemblyThreadMode} onChange={(e) => setAssemblyThreadMode(e.target.value as 'internal' | 'external')}><option value="internal">Innengewinde</option><option value="external">Außengewinde</option></select></label>
+              <label className="field-label">Größe<select value={assemblyThreadSize} onChange={(e) => setAssemblyThreadSize(e.target.value as ThreadSize)}>{(['M3','M4','M5','M6','M8','M10','M12'] as ThreadSize[]).map((size) => <option key={size} value={size}>{size}</option>)}</select></label>
+              <label className="field-label">Gewindetiefe (mm)<input type="number" min="1" step="0.5" value={assemblyThreadDepth} onChange={(e) => setAssemblyThreadDepth(Number(e.target.value))} /></label>
+              <label className="field-label">Start ab Unterkante (mm)<input type="number" min="0" step="0.5" value={assemblyThreadStart} onChange={(e) => setAssemblyThreadStart(Number(e.target.value))} /></label>
+              <label className="field-label">Radiales Spiel (mm)<input type="number" min="0" max="0.5" step="0.05" value={assemblyThreadClearance} onChange={(e) => setAssemblyThreadClearance(Number(e.target.value))} /></label>
+            </div>
+            <p className="small-note">Gewinde wird im CAD-Kern erzeugt. Das Spiel beeinflusst aktuell den Kern-/Bohrungsdurchmesser; Passung und Druckbarkeit müssen am Probedruck geprüft werden.</p>
+          </>}
+        </div>}
         <button type="button" className="tool add-hole" onClick={addAssemblyPart} disabled={!readAssemblyDocument()}>Bauteil zur Baugruppe hinzufügen</button>
         <label className="field-label">Figuren-CAD-JSON<textarea className="ai-textarea ai-json" rows={10} value={figureJson} onChange={(e) => setFigureJson(e.target.value)} placeholder='{"schema":"anycube.figure","version":1,"name":"Figur","units":"mm","targetHeight":120,"parts":[...]}' /></label>
         <button className="primary" disabled={!figureJson.trim() || status !== 'ready' || busy} onClick={() => createFigure()}>{busy ? 'Figur wird berechnet …' : 'Figur als 3D-Modell erstellen'}</button>        <div className="section-rule" /><p className="eyebrow">BUILD123D · ONLINE-TESTSERVER</p>
