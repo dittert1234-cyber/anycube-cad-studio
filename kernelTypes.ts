@@ -23,9 +23,17 @@ export type PrimitiveParameters = {
 export type CadKernelStatus = 'not-initialized' | 'initializing' | 'ready' | 'error';
 import type { FigureCadDocument } from './figureTypes';
 
+export type ModelTransform = {
+  position: [number, number, number];
+  rotation: [number, number, number];
+  scale: number;
+};
+export const defaultModelTransform: ModelTransform = {
+  position: [0, 0, 0], rotation: [0, 0, 0], scale: 1,
+};
 export type CadWorkerCommand =
   | { type: 'initialize' }
-  | { type: 'create-primitive'; parameters: PrimitiveParameters }
+  | { type: 'create-primitive'; parameters: PrimitiveParameters; transform?: ModelTransform }
   | { type: 'create-figure'; document: FigureCadDocument };
 export type CadWorkerRequest = ({ id: number } & CadWorkerCommand);
 export type CadFaceMesh = { faceId: number; surfaceType: string; vertices: number[]; triangles: number[]; area: number; normal: [number, number, number]; dimensions: [number, number, number] };
