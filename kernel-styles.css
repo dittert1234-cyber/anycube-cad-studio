@@ -216,3 +216,52 @@ body { background:var(--studio-bg); color:var(--studio-text); }
   .anycube-login-header{margin-bottom:16px!important}
   .anycube-login-footer{font-size:7px!important}
 }
+
+
+/* Workspace structure: clear tool zones around the central build plate */
+@media(min-width:1051px) {
+  .workspace {
+    grid-template-columns:minmax(245px, 280px) minmax(480px, 1fr) minmax(270px, 320px);
+    align-items:stretch;
+  }
+  .panel {
+    max-height:calc(100vh - 58px);
+    position:sticky;
+    top:58px;
+    overflow-y:auto;
+    scrollbar-width:thin;
+    scrollbar-color:#46545a transparent;
+  }
+  .viewport-panel { min-width:0; }
+  .viewport { min-height:calc(100vh - 190px); }
+  .panel .section-rule { margin:19px 0 15px; }
+  .panel .eyebrow { margin-top:3px; }
+}
+@media(max-width:680px) {
+  .workspace { display:flex; flex-direction:column; gap:0; }
+  .panel { padding:15px 13px; }
+  .panel:first-child { order:1; }
+  .viewport-panel { order:2; }
+  .info-panel { order:3; }
+  .viewport { height:52vh; height:52dvh; min-height:340px; }
+  .panel .tool {
+    width:calc(50% - 5px);
+    min-height:38px;
+    margin:3px 2px;
+    padding:9px 7px;
+    font-size:11px;
+    vertical-align:top;
+  }
+  .panel .tool.ai-action,
+  .panel > .primary,
+  .panel .export-row .tool { width:100%; }
+  .panel .export-row { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+  .panel .export-row .tool { width:auto; }
+  .panel .field-label { display:block; width:100%; margin:10px 0; }
+  .panel .construction-grid .field-label { width:auto; }
+  .panel h2 { font-size:16px; margin-bottom:9px; }
+  .panel .small-note { font-size:11px; }
+  .viewport-head { gap:8px; }
+  .viewport-tools { gap:5px; }
+  .viewport-tools .tool { width:auto; min-height:34px; }
+}
