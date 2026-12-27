@@ -272,20 +272,34 @@ function extractCadFaces(shape: any): CadFaceMesh[] {
     }
 
     let area = 0;
+    let nx = 0, ny = 0, nz = 0;
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < vertices.length; i += 3) {
+      for (let axis = 0; axis < 3; axis++) {
+        min[axis] = Math.min(min[axis], vertices[i + axis]);
+        max[axis] = Math.max(max[axis], vertices[i + axis]);
+      }
+    }
     for (let i = 0; i + 2 < triangles.length; i += 3) {
       const a = triangles[i] * 3;
       const b = triangles[i + 1] * 3;
       const c = triangles[i + 2] * 3;
       const abx = vertices[b] - vertices[a], aby = vertices[b + 1] - vertices[a + 1], abz = vertices[b + 2] - vertices[a + 2];
       const acx = vertices[c] - vertices[a], acy = vertices[c + 1] - vertices[a + 1], acz = vertices[c + 2] - vertices[a + 2];
-      area += Math.hypot(aby * acz - abz * acy, abz * acx - abx * acz, abx * acy - aby * acx) / 2;
+      const cx = aby * acz - abz * acy, cy = abz * acx - abx * acz, cz = abx * acy - aby * acx;
+      const magnitude = Math.hypot(cx, cy, cz);
+      area += magnitude / 2;
+      nx += cx; ny += cy; nz += cz;
     }
+    const normalLength = Math.hypot(nx, ny, nz) || 1;
     return {
       faceId: index,
       surfaceType: String(face.geomType ?? 'unknown'),
       vertices,
       triangles,
       area,
+      normal: [nx / normalLength, ny / normalLength, nz / normalLength] as [number, number, number],
+      dimensions: [max[0] - min[0], max[1] - min[1], max[2] - min[2]] as [number, number, number],
     };
   });
 }

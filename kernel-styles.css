@@ -77,3 +77,5 @@
 .face-selection span{display:inline-block}
 .face-selection small{flex-basis:100%;color:#e1c99b;line-height:1.45}
 .viewport canvas{cursor:crosshair}
+
+.face-color-toggle{width:auto;display:inline-block;margin:2px 0;padding:7px 10px;border-color:#b8842e;background:#46371e;color:#ffe1a3;font-size:11px}.face-color-control{display:flex;align-items:center;gap:10px;font-size:11px;color:#ffe1a3}.face-color-control input{width:44px;height:30px;padding:2px;border:1px solid #806332;border-radius:6px;background:#1a2228;cursor:pointer}
