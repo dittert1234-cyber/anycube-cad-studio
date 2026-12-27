@@ -493,6 +493,8 @@ ${aiDescription}`;
       const result = await client.current.createFigure(snapshot);
       if (result.type !== 'primitive-result') throw new Error(result.message);
       setStl(result.stl);
+      setCadFaces(result.faces ?? []);
+      setSelectedCadFace(null);
       setStep(result.step);
       setThreeMf(result.threeMf);
       setBuiltParams(null);
