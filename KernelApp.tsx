@@ -324,8 +324,8 @@ export default function App() {
       setThreeMf(null);
       setBuiltParams(null);
       setBuiltFigureJson(null);
-      const bounds = new THREE.Box3().setFromObject(object);
-      const size = bounds.getSize(new THREE.Vector3());
+      let bounds = new THREE.Box3().setFromObject(object);
+      let size = bounds.getSize(new THREE.Vector3());
       if (targetFootprint && size.x > 0 && size.z > 0) {
         // GLB/GLTF models are commonly Y-up: X and Z define the footprint, Y the height.
         const scaleX = targetFootprint.width / size.x;
@@ -333,6 +333,8 @@ export default function App() {
         const heightScale = Math.min(scaleX, scaleZ);
         object.scale.set(object.scale.x * scaleX, object.scale.y * heightScale, object.scale.z * scaleZ);
         object.updateMatrixWorld(true);
+        bounds = new THREE.Box3().setFromObject(object);
+        size = bounds.getSize(new THREE.Vector3());
       }
       const center = bounds.getCenter(new THREE.Vector3());
       object.position.sub(center);
