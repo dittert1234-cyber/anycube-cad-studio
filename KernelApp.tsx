@@ -67,6 +67,9 @@ export default function App() {
   const [stl, setStl] = useState<ArrayBuffer | null>(null);
   const [cadFaces, setCadFaces] = useState<CadFaceMesh[] | null>(null);
   const [selectedCadFace, setSelectedCadFace] = useState<CadFaceMesh | null>(null);
+  const [selectedFaceColor, setSelectedFaceColor] = useState('#ffb52e');
+  const [showFaceColorPicker, setShowFaceColorPicker] = useState(false);
+  const selectedFaceColorRef = useRef('#ffb52e');
   const selectedFaceMeshRef = useRef<THREE.Mesh | null>(null);
   const [step, setStep] = useState<ArrayBuffer | null>(null);
   const [threeMf, setThreeMf] = useState<ArrayBuffer | null>(null);
@@ -112,7 +115,7 @@ export default function App() {
       if (!hit) { setSelectedCadFace(null); return; }
       const mesh = hit.object as THREE.Mesh; const face = mesh.userData.occtFace as CadFaceMesh | undefined;
       if (!face) { setSelectedCadFace(null); return; }
-      const material = mesh.material as THREE.MeshStandardMaterial; material.color.set('#ffb52e'); material.emissive.set('#6b3b00');
+      const material = mesh.material as THREE.MeshStandardMaterial; material.color.set(selectedFaceColorRef.current); material.emissive.set('#6b3b00');
       selectedFaceMeshRef.current = mesh; setSelectedCadFace(face);
     };
     renderer.domElement.addEventListener('click', handleCadFacePick);
@@ -777,7 +780,7 @@ ${aiDescription}`;
       <section className="viewport-panel">
         <div className="viewport-head"><div><b>{names[params.kind]}</b><span> · OpenCascade B-Rep</span></div><span className="unit-tag">{modelOutOfDate ? 'Änderungen noch nicht berechnet' : 'Einheit: mm'}</span></div>
         <div className="viewport" ref={viewportRef} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file) void importFile(file); }}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
-        <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL, STEP oder 3MF exportierst.' : message)}</p><div className={selectedCadFace ? 'face-selection active' : 'face-selection'} aria-live="polite">{selectedCadFace ? <><b>OpenCascade-Fläche {selectedCadFace.faceId + 1} ausgewählt</b><span>Typ: {selectedCadFace.surfaceType}</span><span>Fläche: {selectedCadFace.area.toFixed(2)} mm²</span><small>Die vollständige Kernel-Fläche ist orange markiert.</small></> : <span>{cadFaces?.length ? `${cadFaces.length} echte OpenCascade-Flächen · Klicke eine Fläche an.` : 'Keine B-Rep-Flächeninformationen verfügbar.'}</span>}</div></div>
+        <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL, STEP oder 3MF exportierst.' : message)}</p><div className={selectedCadFace ? 'face-selection active' : 'face-selection'} aria-live="polite">{selectedCadFace ? <><b>Fläche {selectedCadFace.faceId + 1} ausgewählt</b><span>Flächentyp: {selectedCadFace.surfaceType}</span><span>Fläche: {selectedCadFace.area.toFixed(2)} mm²</span><span>Achsenrichtung / Normale: X {selectedCadFace.normal[0].toFixed(2)} · Y {selectedCadFace.normal[1].toFixed(2)} · Z {selectedCadFace.normal[2].toFixed(2)}</span><span>Ausdehnung: X {selectedCadFace.dimensions[0].toFixed(2)} · Y {selectedCadFace.dimensions[1].toFixed(2)} · Z {selectedCadFace.dimensions[2].toFixed(2)} mm</span><button className="tool face-color-toggle" onClick={() => setShowFaceColorPicker((value) => !value)}>{showFaceColorPicker ? 'Farbwahl schließen' : 'Farbe dieser Fläche ändern?'}</button>{showFaceColorPicker && <label className="face-color-control">Neue Flächenfarbe<input type="color" value={selectedFaceColor} onChange={(event) => { selectedFaceColorRef.current = event.target.value; setSelectedFaceColor(event.target.value); if (selectedFaceMeshRef.current) (selectedFaceMeshRef.current.material as THREE.MeshStandardMaterial).color.set(event.target.value); }} /></label>}<small>Die Flächennormale zeigt die Ausrichtung. Die Ausdehnung ist die räumliche Bounding-Box, keine einzelne Kantenlänge.</small></> : <span>{cadFaces?.length ? `${cadFaces.length} echte OpenCascade-Flächen · Klicke eine Fläche an.` : 'Keine B-Rep-Flächeninformationen verfügbar.'}</span>}</div></div>
       </section>
       <aside className="panel info-panel">
         <p className="eyebrow">DATEIEN · IMPORT</p>
