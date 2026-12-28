@@ -1,6 +1,26 @@
 import { test, expect } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 
+// The CAD UI is protected by AuthGate. Give browser tests a deterministic
+// authenticated session and mock only the Supabase user lookup.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('anycube.auth.session.v1', JSON.stringify({
+      access_token: 'playwright-test-token',
+      refresh_token: 'playwright-test-refresh-token',
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { email: 'playwright@example.test' },
+    }));
+  });
+  await page.route('https://wuvwqbkwwnzqoejkrlhl.supabase.co/auth/v1/user', route =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: 'playwright-user', email: 'playwright@example.test' }),
+    }),
+  );
+});
+
 test('OpenCascade loads, builds solids, creates positioned holes and exports CAD files', async ({ page }) => {
   test.setTimeout(180000);
   await page.goto('/kernel.html');
