@@ -842,40 +842,6 @@ ${aiDescription}`;
   };
 
 
-  const createFigureWithBuild123d = async () => {
-    if (busy) return;
-    try {
-      const normalized = figureJson.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, '');
-      const parsed: unknown = JSON.parse(normalized);
-      const validation = validateFigureCadDocument(parsed);
-      if (!validation.valid) throw new Error(validation.errors.join(' '));
-      const document = validation.document;
-      if (!BUILD123D_URL) throw new Error('Die feste Render-Server-Adresse ist nicht konfiguriert.');
-      setBusy(true); setOperationError(null); setBuild123dStatus('build123d berechnet das Modell …');
-      const response = await fetch(BUILD123D_URL + '/model', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ schema: 'anycube.build123d', version: 1, name: document.name, units: 'mm',
-          parts: document.parts.map((part) => ({
-            id: part.id, kind: part.kind,
-            dimensions: part.kind === 'box' ? [part.dimensions.width, part.dimensions.depth, part.dimensions.height] :
-              part.kind === 'cylinder' ? [part.dimensions.diameter, part.dimensions.diameter, part.dimensions.height] :
-              [part.dimensions.diameter, part.dimensions.diameter, part.dimensions.diameter],
-            position: [part.position.x, part.position.y, part.position.z],
-          }))
-        }),
-      });
-      if (!response.ok) throw new Error('build123d-Server: ' + (await response.text()).slice(0, 500));
-      const result = await response.json() as { stl_base64: string; step_base64: string; part_count: number; engine: string };
-      const decode = (encoded: string) => { const binary = atob(encoded); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i); return bytes.buffer; };
-      setStl(decode(result.stl_base64)); setStep(decode(result.step_base64)); setThreeMf(null);
-      setBuiltParams(null); setBuiltFigureJson(figureJson);
-      setBuild123dStatus('Erfolgreich: ' + result.part_count + ' Teile mit ' + result.engine + ' erzeugt.');
-      setMessage('Figur aus build123d geladen. STL und STEP sind verfügbar.');
-      setAiNotice('build123d-Modell erfolgreich erstellt. Drehungen und Union-Verbindungen werden in diesem Prototyp noch nicht verarbeitet.');
-    } catch (error) { const text = error instanceof Error ? error.message : String(error); setBuild123dStatus('Fehler: ' + text); setOperationError(text); }
-    finally { setBusy(false); }
-  };
-
   const testBuild123dConnection = async () => {
     try {
       if (!BUILD123D_URL) throw new Error('Die feste Render-Server-Adresse ist nicht konfiguriert.');
