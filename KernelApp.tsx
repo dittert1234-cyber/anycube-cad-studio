@@ -684,6 +684,8 @@ export default function App() {
   const [cadCodeNotes, setCadCodeNotes] = useState<string[]>([]);
   const [cadQueryStatus, setCadQueryStatus] = useState('CadQuery noch nicht getestet.');
   const [cadQueryBusy, setCadQueryBusy] = useState(false);
+  const [cadQueryCode, setCadQueryCode] = useState('');
+  const [cadQueryModelInfo, setCadQueryModelInfo] = useState('');
 
 
   const buildCurrentPrimitiveWithCadQuery = async () => {
@@ -700,6 +702,14 @@ export default function App() {
         : params.kind === 'cylinder'
           ? [params.diameter, params.diameter, params.height]
           : [params.width, params.depth, params.height];
+      const [a, b, h] = dimensions;
+      const script = params.kind === 'box'
+        ? `import cadquery as cq\\n\\n# Maße in mm\\nwidth, depth, height = ${a}, ${b}, ${h}\\nresult = cq.Workplane("XY").box(width, depth, height, centered=(True, True, False))\\n\\n# Export\\ncq.exporters.export(result, "anycube.stl")\\ncq.exporters.export(result, "anycube.step")`
+        : params.kind === 'cylinder'
+          ? `import cadquery as cq\\n\\n# Maße in mm\\ndiameter, height = ${a}, ${h}\\nresult = cq.Workplane("XY").cylinder(height, diameter / 2, centered=(True, True, False))\\n\\n# Export\\ncq.exporters.export(result, "anycube.stl")\\ncq.exporters.export(result, "anycube.step")`
+          : `import cadquery as cq\\n\\n# Maße in mm\\ndiameter = ${a}\\nresult = cq.Workplane("XY").sphere(diameter / 2)\\n\\n# Export\\ncq.exporters.export(result, "anycube.stl")\\ncq.exporters.export(result, "anycube.step")`;
+      setCadQueryCode(script);
+      setCadQueryModelInfo(`${names[params.kind]} · ${dimensions.join(' × ')} mm · STL und STEP`);
       const response = await fetch(CADQUERY_URL + '/model', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: 'Anycube ' + params.kind, units: 'mm', features: [{ id: 'main-body', kind: params.kind, dimensions, position: [0, 0, 0] }] }),
@@ -1148,6 +1158,15 @@ ${aiDescription}`;
         <p className="small-note">Der neue CadQuery-Server ist angebunden. In diesem ersten Schritt kannst du den aktuell gewählten Quader, Zylinder oder die Kugel damit berechnen und als STL/STEP übernehmen. Freie Python-Code-Ausführung folgt erst mit einer abgesicherten Laufzeit.</p>
         <button className="tool ai-action" disabled={cadQueryBusy || busy} onClick={() => void buildCurrentPrimitiveWithCadQuery()}>{cadQueryBusy ? 'CadQuery rechnet …' : 'Aktuelles Grundmodell mit CadQuery berechnen'}</button>
         <p className="small-note" role="status">{cadQueryStatus}</p>
+        {cadQueryCode && <div className="cadquery-code-panel">
+          <div className="export-row" style={{justifyContent:'space-between',alignItems:'center'}}>
+            <b>CadQuery-Python · Berechnungsgrundlage</b>
+            <button type="button" className="tool" onClick={() => { void navigator.clipboard?.writeText(cadQueryCode); setCadQueryStatus('CadQuery-Python-Code in die Zwischenablage kopiert.'); }}>Code kopieren</button>
+          </div>
+          <p className="small-note">{cadQueryModelInfo}</p>
+          <pre className="ai-textarea ai-json" style={{whiteSpace:'pre',overflowX:'auto',fontSize:12,lineHeight:1.55,maxHeight:320}}>{cadQueryCode}</pre>
+          <p className="small-note">Hinweis: Das ist der lesbare CadQuery-Code zur angeforderten Grundform. Der Server erzeugt das Modell derzeit über eine geprüfte Feature-Beschreibung und führt diesen angezeigten Text noch nicht direkt aus.</p>
+        </div>}
         <p className="eyebrow">PYTHON CAD · ÜBERGANGSKERN</p>
         <p className="small-note">Der Python-Code-Editor ist bereits vorhanden. Aktuell rechnet noch Build123d im Hintergrund. Die Umstellung auf CadQuery folgt; bis dahin bleibt dieser Übergangskern sichtbar und testbar.</p>
         <button className="primary" disabled={!aiDescription.trim() || cadCodeBusy} onClick={() => void generateCadCode()}>{cadCodeBusy ? 'KI schreibt CAD-Code …' : 'Build123d-CAD-Code mit KI erzeugen'}</button>
