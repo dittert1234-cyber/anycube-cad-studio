@@ -686,6 +686,11 @@ export default function App() {
   const [cadQueryBusy, setCadQueryBusy] = useState(false);
   const [cadQueryCode, setCadQueryCode] = useState('');
   const [cadQueryModelInfo, setCadQueryModelInfo] = useState('');
+  const [stagedCadBusy, setStagedCadBusy] = useState(false);
+  const [stagedCadPlan, setStagedCadPlan] = useState<any>(null);
+  const [stagedCadLog, setStagedCadLog] = useState<string[]>([]);
+  const [stagedCadIndex, setStagedCadIndex] = useState(0);
+
 
 
   const buildCurrentPrimitiveWithCadQuery = async () => {
@@ -725,6 +730,42 @@ export default function App() {
       setAiNotice('CadQuery-Modell erstellt. Geometrie in der 3D-Vorschau prüfen.');
     } catch (error) { setCadQueryStatus(error instanceof Error ? error.message : 'CadQuery-Berechnung fehlgeschlagen.'); }
     finally { setCadQueryBusy(false); }
+  };
+
+
+  const generateStagedCad = async () => {
+    if (!aiDescription.trim() || stagedCadBusy || cadQueryBusy) return;
+    setStagedCadBusy(true); setStagedCadIndex(0); setStagedCadLog([]); setStagedCadPlan(null); setCadQueryCode('');
+    setCadQueryStatus('WaveSpeed plant die Konstruktion von unten nach oben …');
+    try {
+      const generated = await waveSpeedRequest({ action: 'generate-cad-plan', description: aiDescription.trim() }) as any;
+      const plan = generated?.plan;
+      if (!plan || !Array.isArray(plan.features) || !plan.features.length) throw new Error('Die KI hat keinen gültigen Konstruktionsplan geliefert.');
+      setStagedCadPlan(plan);
+      setAiNotice('Konstruktionsplan erstellt: ' + plan.features.length + ' Schritte. CadQuery baut jetzt jede Stufe einzeln auf.');
+      const decode = (encoded: string) => { const binary = atob(encoded); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i); return bytes.buffer; };
+      const built: any[] = []; const log: string[] = [];
+      for (let index = 0; index < plan.features.length; index += 1) {
+        const feature = plan.features[index]; built.push(feature); setStagedCadIndex(index + 1);
+        setCadQueryStatus('CadQuery berechnet Schritt ' + (index + 1) + ' von ' + plan.features.length + ': ' + feature.name + ' …');
+        const response = await fetch(CADQUERY_URL + '/model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: plan.name, units: 'mm', features: built }) });
+        const result = await response.json().catch(() => ({})) as any;
+        if (!response.ok) throw new Error('Schritt ' + (index + 1) + ' (' + feature.name + '): ' + (result.detail || 'CadQuery HTTP ' + response.status));
+        if (result.valid !== true || typeof result.stl_base64 !== 'string' || typeof result.step_base64 !== 'string') throw new Error('CadQuery hat Schritt ' + (index + 1) + ' nicht als gültige Geometrie bestätigt.');
+        setStl(decode(result.stl_base64)); setStep(decode(result.step_base64)); setThreeMf(null);
+        setBuiltParams(null); setBuiltFigureJson(null);
+        if (typeof result.cadquery_code === 'string') setCadQueryCode(result.cadquery_code);
+        const line = '✓ Schritt ' + (index + 1) + '/' + plan.features.length + ': ' + feature.name + ' — ' + (feature.stage_note || 'Geometrie geprüft');
+        log.push(line); setStagedCadLog([...log]);
+        setCadQueryModelInfo(plan.name + ' · ' + (index + 1) + '/' + plan.features.length + ' Konstruktionsschritte · CadQuery');
+      }
+      setCadQueryStatus('Fertig: ' + plan.features.length + ' echte CadQuery-Bauschritte berechnet. STL und STEP sind bereit.');
+      setMessage('CadQuery hat die Konstruktion stufenweise aufgebaut und jeden Zwischenstand geprüft.');
+      setAiNotice('Konstruktion abgeschlossen. Du kannst den generierten CadQuery-Code prüfen und STL/STEP exportieren.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Schrittweise CAD-Konstruktion fehlgeschlagen.';
+      setCadQueryStatus(message); setAiNotice(message);
+    } finally { setStagedCadBusy(false); }
   };
 
   const generateAiCad = async () => {
@@ -1148,7 +1189,11 @@ ${aiDescription}`;
         <p className="small-note">Beschreibe dein Bauteil oder deine Figur möglichst mit bekannten Maßen. Die KI erstellt eine parametrische Teileliste mit Abmessungen, Positionen und Verbindungen. Anycube validiert sie und übergibt sie anschließend an den OpenCascade-Kern.</p>
         <label className="field-label">Was soll konstruiert werden?<textarea className="ai-textarea" rows={5} value={aiDescription} onChange={(e) => setAiDescription(e.target.value)} placeholder="z. B. Eine Spardose, 120 mm hoch, 60 mm Durchmesser, mit Münzschlitz und separatem Schraubdeckel." /></label>
         <p className="small-note">Modell: DeepSeek V4 Flash über WaveSpeed · API-Schlüssel bleibt sicher in Supabase.</p>
-        <button className="primary" disabled={!aiDescription.trim() || aiCadBusy} onClick={() => void generateAiCad()}>{aiCadBusy ? 'KI konstruiert …' : 'KI-CAD-Auftrag erstellen'}</button>
+
+        <button className="primary" disabled={!aiDescription.trim() || stagedCadBusy} onClick={() => void generateStagedCad()}>{stagedCadBusy ? 'KI baut CAD Schritt für Schritt …' : 'SOMA-Modus: Konstruktion von unten nach oben'}</button>
+        <p className="small-note">Die KI erstellt einen geordneten Bauplan. CadQuery berechnet nach jedem Bauteil den aktuellen Zwischenstand und aktualisiert die 3D-Ansicht. Der Python-Code wird aus den berechneten CAD-Features aufgebaut.</p>
+        {stagedCadPlan && <div className="cadquery-code-panel"><b>{stagedCadPlan.name}</b><p className="small-note">{stagedCadPlan.summary || 'Parametrischer Konstruktionsplan'} · Schritt {stagedCadIndex}/{stagedCadPlan.features.length}</p><ol>{stagedCadPlan.features.map((feature: any, index: number) => <li key={feature.id} style={{opacity:index < stagedCadIndex ? 1 : 0.55}}>{index < stagedCadIndex ? '✓ ' : ''}{feature.name} — {feature.kind} · {feature.dimensions.join(' × ')} mm</li>)}</ol>{stagedCadLog.map((line, index) => <p className="small-note" key={index}>{line}</p>)}</div>}
+\n        <button className="primary" disabled={!aiDescription.trim() || aiCadBusy} onClick={() => void generateAiCad()}>{aiCadBusy ? 'KI konstruiert …' : 'KI-CAD-Auftrag erstellen'}</button>
         <button className="tool" disabled={!aiDescription.trim()} onClick={buildFigurePrompt}>Alternativ: Figuren-Prompt kopieren</button>
         {aiNotice && <p className="small-note" role="status">{aiNotice}</p>}
         <div className="section-rule" />
