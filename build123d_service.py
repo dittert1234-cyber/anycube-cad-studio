@@ -110,3 +110,100 @@ def create_model(request: ModelRequest):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"CAD generation failed: {exc}") from exc
+
+
+# Restricted Python CAD subset. This is intentionally not general-purpose Python:
+# no imports, loops, function definitions, file/network access, or Python builtins.
+import ast
+import math
+from build123d import Align, Axis, Box, Cylinder, Sphere, Pos, Rot, Compound, Mode
+
+MAX_CODE_LENGTH = 24000
+MAX_AST_NODES = 1800
+SAFE_CALLS = {
+    "Box": Box, "Cylinder": Cylinder, "Sphere": Sphere,
+    "Pos": Pos, "Rot": Rot, "Compound": Compound,
+}
+SAFE_CONSTANTS = {"Align": Align, "Axis": Axis, "Mode": Mode, "math": math}
+SAFE_BINOPS = (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow)
+SAFE_UNARYOPS = (ast.UAdd, ast.USub)
+SAFE_NODES = (
+    ast.Module, ast.Assign, ast.Expr, ast.Name, ast.Load, ast.Store,
+    ast.Constant, ast.Tuple, ast.List, ast.Dict, ast.BinOp, ast.UnaryOp,
+    ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.UAdd, ast.USub,
+    ast.Call, ast.keyword, ast.Attribute,
+)
+
+def validate_cad_code(source: str):
+    if len(source) > MAX_CODE_LENGTH:
+        raise ValueError(f"CAD-Code darf maximal {MAX_CODE_LENGTH} Zeichen lang sein.")
+    tree = ast.parse(source, mode="exec")
+    nodes = list(ast.walk(tree))
+    if len(nodes) > MAX_AST_NODES:
+        raise ValueError("CAD-Code ist zu komplex.")
+    for node in nodes:
+        if not isinstance(node, SAFE_NODES):
+            raise ValueError(f"Nicht erlaubte Python-Anweisung: {type(node).__name__}")
+        if isinstance(node, ast.Name):
+            if node.id.startswith("_") or node.id in {"open", "exec", "eval", "compile", "globals", "locals", "getattr", "setattr", "delattr", "input", "print", "help", "dir", "vars"}:
+                raise ValueError("Nicht erlaubter Bezeichner im CAD-Code.")
+        if isinstance(node, ast.Attribute):
+            if node.attr.startswith("_") or node.attr not in {"length", "area", "volume", "faces", "edges", "vertices", "solids", "shells", "wires", "bounding_box", "center", "center_of_mass", "is_valid", "wrapped", "sort_by", "filter_by", "translate", "rotate", "mirror", "move", "moved", "located", "locate"}:
+                raise ValueError(f"Nicht erlaubter Objektzugriff: {node.attr}")
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name):
+                if node.func.id not in SAFE_CALLS and node.func.id not in {"abs", "min", "max", "round"}:
+                    raise ValueError(f"Nicht erlaubter Funktionsaufruf: {node.func.id}")
+            elif isinstance(node.func, ast.Attribute):
+                if node.func.attr not in {"translate", "rotate", "mirror", "move", "moved", "located", "locate", "sort_by", "filter_by"}:
+                    raise ValueError(f"Nicht erlaubter Methodenaufruf: {node.func.attr}")
+            else:
+                raise ValueError("Nur freigegebene CAD-Funktionsaufrufe sind erlaubt.")
+        if isinstance(node, ast.BinOp) and not isinstance(node.op, SAFE_BINOPS):
+            raise ValueError("Nicht erlaubter Operator.")
+        if isinstance(node, ast.UnaryOp) and not isinstance(node.op, SAFE_UNARYOPS):
+            raise ValueError("Nicht erlaubter Vorzeichenoperator.")
+    return tree
+
+@app.post("/code")
+def execute_cad_code(payload: dict):
+    source = payload.get("code")
+    name = payload.get("name", "Anycube CAD Code")
+    if not isinstance(source, str) or not source.strip():
+        raise HTTPException(status_code=400, detail="CAD-Code fehlt.")
+    if not isinstance(name, str) or len(name) > 120:
+        raise HTTPException(status_code=400, detail="Ungültiger Modellname.")
+    try:
+        tree = validate_cad_code(source)
+        scope = {
+            "__builtins__": {},
+            **SAFE_CALLS,
+            **SAFE_CONSTANTS,
+            "abs": abs, "min": min, "max": max, "round": round,
+        }
+        exec(compile(tree, "<anycube-cad>", "exec"), scope, scope)
+        model = scope.get("result") or scope.get("model") or scope.get("part")
+        if model is None:
+            candidates = [value for key, value in scope.items() if not key.startswith("_") and hasattr(value, "wrapped")]
+            if candidates:
+                model = candidates[-1]
+        if model is None or not hasattr(model, "wrapped"):
+            raise ValueError("Der CAD-Code muss ein Build123d-Modell in 'result', 'model' oder 'part' erzeugen.")
+        if hasattr(model, "is_valid") and not model.is_valid:
+            raise ValueError("Die erzeugte CAD-Geometrie ist ungültig.")
+        with tempfile.TemporaryDirectory(prefix="anycube-cad-code-") as temp_dir:
+            step_path = Path(temp_dir) / "model.step"
+            stl_path = Path(temp_dir) / "model.stl"
+            export_step(model, str(step_path))
+            export_stl(model, str(stl_path))
+            step_data = base64.b64encode(step_path.read_bytes()).decode("ascii")
+            stl_data = base64.b64encode(stl_path.read_bytes()).decode("ascii")
+        return {
+            "name": name, "units": "mm", "engine": "build123d-python-subset",
+            "step_base64": step_data, "stl_base64": stl_data,
+            "valid": True, "message": "CAD-Code erfolgreich ausgeführt und exportiert."
+        }
+    except (SyntaxError, ValueError, TypeError, RuntimeError) as exc:
+        raise HTTPException(status_code=422, detail=f"CAD-Code-Prüfung/Ausführung: {exc}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"CAD-Ausführung fehlgeschlagen: {exc}") from exc
