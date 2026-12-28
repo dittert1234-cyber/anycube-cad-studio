@@ -676,6 +676,7 @@ export default function App() {
   const [aiDescription, setAiDescription] = useState('');
   const [aiJson, setAiJson] = useState('');
   const [aiNotice, setAiNotice] = useState('');
+  const [aiCadBusy, setAiCadBusy] = useState(false);
 
   const buildAiPrompt = () => {
     const prompt = `Du bist mein CAD-Konstruktionsassistent für Anycube CAD Studio. Erstelle aus meiner Beschreibung einen technisch plausiblen, parametrischen CAD-Auftrag. Gib ausschließlich ein gültiges JSON-Objekt zurück, ohne Markdown und ohne Erklärtext. Verwende genau dieses Schema:
@@ -696,6 +697,29 @@ export default function App() {
 Regeln: Maße in mm; kind muss box, cylinder, sphere oder extrusion sein; bei extrusion enthält sketchPoints mindestens 3 XY-Paare und height ist die Extrusionshöhe; Bohrungen sind parallel zur Z-Achse und X/Y beziehen sich auf die Bauteilmitte; Sacklöcher dürfen zusätzlich "depth" enthalten; Gewinde darf null sein oder {"mode":"external"|"internal","size":"M3"|"M4"|"M5"|"M6"|"M8"|"M10"|"M12"} und bei Innengewinden zusätzlich x,y,depth enthalten. Hohlkörper darf null sein oder {"wallThickness":2,"bottomThickness":3,"openTop":true}. booleanOperation darf null sein oder {"operation":"subtract","kind":"cylinder","width":10,"depth":10,"height":25,"diameter":10,"x":0,"y":0,"z":0}. Keine unbekannten Eigenschaften. Erfinde keine fehlenden kritischen Maße: frage zuerst nach. Prüfe Wandstärken, Randabstände und Kollisionen. Beschreibung:
 ${aiDescription}`;
     void navigator.clipboard.writeText(prompt).then(() => setAiNotice('Konstruktions-Prompt kopiert. Öffne ChatGPT, füge ihn ein und ergänze bei Bedarf ein Bild.')).catch(() => setAiNotice('Kopieren nicht möglich. Markiere den Prompt und kopiere ihn manuell.'));
+  };
+
+  const generateAiCad = async () => {
+    if (!aiDescription.trim() || aiCadBusy) return;
+    setAiCadBusy(true);
+    setAiNotice('WaveSpeed KI analysiert die Konstruktion und erstellt parametrische CAD-Daten …');
+    try {
+      const response = await waveSpeedRequest({
+        action: 'generate-cad',
+        description: aiDescription.trim(),
+        model: 'deepseek/deepseek-v4-flash',
+      }) as any;
+      const validation = validateFigureCadDocument(response?.document);
+      if (!validation.valid) throw new Error('Die KI-Antwort hat die CAD-Prüfung nicht bestanden: ' + validation.errors.slice(0, 5).join(' '));
+      const nextJson = JSON.stringify(validation.document, null, 2);
+      setFigureJson(nextJson);
+      setBuiltFigureJson(null);
+      setAiJson(nextJson);
+      setAiNotice('CAD-Auftrag erstellt und strukturell geprüft. ' + validation.document.parts.length + ' Bauteile. Jetzt kannst du das Modell im 3D-Kern aufbauen.');
+      setMessage('KI CAD by Dittert: parametrischer CAD-Auftrag übernommen.');
+    } catch (error) {
+      setAiNotice(error instanceof Error ? error.message : 'Die KI-CAD-Erstellung ist fehlgeschlagen.');
+    } finally { setAiCadBusy(false); }
   };
 
   const importAiJson = () => {
@@ -1149,16 +1173,16 @@ ${aiDescription}`;
         <button className="tool" disabled={!waveSpeedId || waveSpeedBusy} onClick={() => void checkWaveSpeedResult()}>3D-Ergebnis / Status prüfen</button>
         <p className="small-note" role="status">{waveSpeedStatus}</p>
         {waveSpeedDetails && <details><summary className="small-note">Technische Antwort anzeigen</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:10,color:'#a9c5cc'}}>{waveSpeedDetails}</pre></details>}
-        <div className="section-rule" /><p className="eyebrow">KI-CAD · CHATGPT</p>
-        <p className="small-note">Ohne API-Kosten: Beschreibung hier eingeben, den Konstruktions-Prompt kopieren und in ChatGPT einfügen. Du kannst dort auch ein Referenzbild mitsenden. Das zurückgegebene JSON hier einfügen und übernehmen.</p>
-        <label className="field-label">Was soll konstruiert werden?<textarea className="ai-textarea" rows={4} value={aiDescription} onChange={(e) => setAiDescription(e.target.value)} placeholder="z. B. Eine Spardose, 120 mm hoch, 60 mm Durchmesser, mit Münzschlitz und verschließbarem Boden." /></label>
-        <button className="tool ai-action" disabled={!aiDescription.trim()} onClick={buildAiPrompt}>ChatGPT-Prompt kopieren</button>
-        <label className="field-label">ChatGPT-CAD-JSON<textarea className="ai-textarea ai-json" rows={7} value={aiJson} onChange={(e) => setAiJson(e.target.value)} placeholder="Hier das JSON aus ChatGPT einfügen …" /></label>
-        <button className="tool ai-action" disabled={!aiJson.trim()} onClick={importAiJson}>CAD-Auftrag übernehmen</button>
+        <div className="section-rule" /><p className="eyebrow">KI-KONSTRUKTION · WAVESPEED LLM</p>
+        <p className="small-note">Beschreibe dein Bauteil oder deine Figur. Der KI-Agent erstellt einen parametrischen CAD-Auftrag. Anycube prüft zuerst das Datenformat und übergibt nur gültige Geometrie an den CAD-Kern.</p>
+        <label className="field-label">Was soll konstruiert werden?<textarea className="ai-textarea" rows={5} value={aiDescription} onChange={(e) => setAiDescription(e.target.value)} placeholder="z. B. Eine Spardose, 120 mm hoch, 60 mm Durchmesser, mit Münzschlitz und separatem Schraubdeckel." /></label>
+        <p className="small-note">Modell: DeepSeek V4 Flash über WaveSpeed · API-Schlüssel bleibt sicher in Supabase.</p>
+        <button className="primary" disabled={!aiDescription.trim() || aiCadBusy} onClick={() => void generateAiCad()}>{aiCadBusy ? 'KI konstruiert …' : 'KI-CAD-Auftrag erstellen'}</button>
+        <button className="tool" disabled={!aiDescription.trim()} onClick={buildFigurePrompt}>Alternativ: Figuren-Prompt kopieren</button>
         {aiNotice && <p className="small-note" role="status">{aiNotice}</p>}
-        <div className="section-rule" /><p className="eyebrow">FIGUREN-CAD · MEHRTEILIGE MODELLE</p>
-        <p className="small-note">Erzeuge Figuren aus einzelnen Grundkörpern. Kopf, Körper, Arme, Beine und Zubehör können unabhängig positioniert und gedreht werden. Für organische Freiformen ist diese erste Ausbaustufe noch nicht gedacht.</p>
-        <button className="tool ai-action" disabled={!aiDescription.trim()} onClick={buildFigurePrompt}>Figuren-CAD-Prompt kopieren</button>
+        <label className="field-label">Erzeugtes parametrisches CAD-Dokument<textarea className="ai-textarea ai-json" rows={10} value={figureJson} onChange={(e) => setFigureJson(e.target.value)} placeholder="Der KI-CAD-Agent trägt hier das geprüfte CAD-Dokument ein …" /></label>
+        <button className="tool ai-action" disabled={!figureJson.trim() || status !== 'ready' || busy} onClick={() => void createFigure()}>{busy ? '3D-Modell wird berechnet …' : 'Geprüften CAD-Auftrag als 3D-Modell aufbauen'}</button>
+        <p className="small-note">Hinweis: Diese erste Agentenstufe erzeugt sichere parametrische Anycube-Geometriedaten aus Grundkörpern. Freiform-Skulpturen und die direkte Ausführung beliebigen Python-Codes kommen in einer späteren Ausbaustufe.</p>
         </div>}
         {activePage === 'assembly' && <div className="tool-page">
         <p className="eyebrow">BAUGRUPPEN-EDITOR</p>
