@@ -1355,84 +1355,35 @@ ${aiDescription}`;
         <label className="field-label">Material- / Wandstärke (mm)<input type="number" min="2" value={construction.thickness} onChange={(e) => setConstruction((v) => ({ ...v, thickness: Number(e.target.value) }))} /></label>
         <button className="tool ai-action" disabled={status !== 'ready' || busy} onClick={() => void buildConstructionTemplate()}>Vorlage als 3D-Modell erstellen</button>
         </div>}
-        {activePage === 'ai' && <div className="tool-page">
-        <p className="eyebrow">PYTHON CAD WORKSPACE</p><h2>Python-CAD-Arbeitsplatz</h2><p className="small-note">Hier laufen Bild-zu-3D, KI-Konstruktion und parametrische Modellierung zusammen. Grundsatz: Anycube versucht zuerst ein editierbares CAD-Modell zu erzeugen; Mesh ist der Fallback für organische Formen.</p><div className="section-rule" /><p className="eyebrow">BILD ZU 3D · WAVESPEED</p>
-        <p className="small-note">Bild-zu-3D erzeugt derzeit ein Mesh (GLB) als Formvorlage. Es wird nicht automatisch in parametrisches CAD zurückverwandelt. Für maßlich editierbare Konstruktionen nutze darunter die KI-CAD-Erstellung; die automatische Bild-zu-CadQuery-Rekonstruktion ist ein nächster Entwicklungsschritt. WaveSpeed-Aufträge können kostenpflichtig sein.</p>
-        <div className="field-grid">
-          <label className="field-label">Gewünschte Breite (mm)
-            <input type="number" min="1" max="1000" step="1" value={waveSpeedTargetWidth} onChange={(event) => setWaveSpeedTargetWidth(Math.max(1, Number(event.target.value) || 1))} />
-          </label>
-          <label className="field-label">Gewünschte Länge (mm)
-            <input type="number" min="1" max="1000" step="1" value={waveSpeedTargetLength} onChange={(event) => setWaveSpeedTargetLength(Math.max(1, Number(event.target.value) || 1))} />
-          </label>
-          <label className="field-label">Gewünschte Höhe (mm)
-            <input type="number" min="1" max="1000" step="1" value={waveSpeedTargetHeight} onChange={(event) => setWaveSpeedTargetHeight(Math.max(1, Number(event.target.value) || 1))} />
-          </label>
-        </div>
-        <p className="small-note">Alle drei Maße werden beim Import exakt eingestellt. Dadurch können sich die Proportionen des KI-Modells verändern.</p>
-        <label className="field-label">Referenzbild (PNG/JPG/WEBP)
-          <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { setWaveSpeedFile(event.target.files?.[0] ?? null); setWaveSpeedId(''); setWaveSpeedDetails(''); }} />
-        </label>
-        {waveSpeedFile && <p className="small-note">Ausgewählt: {waveSpeedFile.name} · {(waveSpeedFile.size / 1024 / 1024).toFixed(2)} MB</p>}
-        <button className="tool ai-action" disabled={!waveSpeedFile || waveSpeedBusy} onClick={() => void startWaveSpeed()}>{waveSpeedBusy ? 'WaveSpeed arbeitet …' : 'Bild an WaveSpeed senden'}</button>
-        <button className="tool" disabled={!waveSpeedId || waveSpeedBusy} onClick={() => void checkWaveSpeedResult()}>3D-Ergebnis / Status prüfen</button>
-        <p className="small-note" role="status">{waveSpeedStatus}</p>
-        {waveSpeedDetails && <details><summary className="small-note">Technische Antwort anzeigen</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:10,color:'#a9c5cc'}}>{waveSpeedDetails}</pre></details>}
-        <div className="section-rule" /><p className="eyebrow">KI-KONSTRUKTION · WAVESPEED LLM</p>
-        <p className="small-note">Beschreibe dein Bauteil oder deine Figur möglichst mit bekannten Maßen. Die KI erstellt eine parametrische Teileliste mit Abmessungen, Positionen und Verbindungen. Anycube validiert sie und übergibt sie anschließend an den OpenCascade-Kern.</p>
-        <label className="field-label">Referenzbild für parametrisches Bild-CAD<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setReferenceImage(event.target.files?.[0] ?? null)} /></label>
-        {referenceImage && <p className="small-note">Bild gewählt: {referenceImage.name} · {(referenceImage.size / 1024 / 1024).toFixed(2)} MB</p>}
-        <button className="primary" type="button" disabled={!referenceImage || imageCadBusy || stagedCadBusy} onClick={() => void generateStagedCadFromImage()}>{imageCadBusy ? 'Bild wird analysiert und konstruiert …' : 'Bild analysieren und parametrisch konstruieren'}</button>
-        <label className="field-label">Was soll konstruiert werden?<textarea className="ai-textarea" rows={5} value={aiDescription} onChange={(e) => setAiDescription(e.target.value)} placeholder="z. B. Eine Spardose, 120 mm hoch, 60 mm Durchmesser, mit Münzschlitz und separatem Schraubdeckel." /></label>
-        <p className="small-note">Modell: DeepSeek V4 Flash über WaveSpeed · API-Schlüssel bleibt sicher in Supabase.</p>
-
-        <button className="tool" type="button" onClick={() => setAiDescription('Erstelle eine druckbare, freundliche kleine Roboter-Figur, etwa 100 mm hoch, auf einer stabilen runden Standplatte. Aufbau von unten nach oben: runde flache Grundplatte, zwei getrennte breite Füße, zwei kurze Beine, ein kompakter rechteckiger Körper mit leicht abgerundeter Anmutung durch einfache Grundkörper, zwei seitliche Arme, ein kugelförmiger Kopf, zwei kleine Augen und eine kurze Antenne. Nutze passende CadQuery-Grundkörper und sinnvolle Positionen. Gliedmaßen dürfen separate Körper sein; verbundene Teile sollen vereinigt werden. Maße so wählen, dass nichts schwebt und die Figur gut 3D-druckbar ist. Baue in 8 bis 14 klaren Schritten von unten nach oben.')}>Beispiel-Figur laden: kleiner Roboter</button>
-        <button className="primary" disabled={!aiDescription.trim() || stagedCadBusy} onClick={() => void generateStagedCad()}>{stagedCadBusy ? 'KI baut CAD Schritt für Schritt …' : 'Dittert-Modus: Konstruktion von unten nach oben'}</button>
-        <p className="small-note">Die KI erstellt aus Text oder Referenzbild einen geordneten parametrischen Bauplan. CadQuery berechnet nach jedem Bauteil den Zwischenstand. Bildkonturen können als extrudierte 2D-Profile übernommen werden; komplexe Gitter und Schrift benötigen weitere CAD-Features.</p>
-        {stagedCadPlan && <div className="cadquery-code-panel">
-          <b>Bestehendes Modell gezielt ändern</b>
-          <p className="small-note">Anycube übergibt den aktuellen parametrischen Bauplan an die KI. Nicht betroffene Features sollen erhalten bleiben; CadQuery prüft danach das vollständige Modell.</p>
-          <label className="field-label">Gewünschte Änderung<textarea className="ai-textarea" rows={3} value={aiEditInstruction} onChange={(event) => setAiEditInstruction(event.target.value)} placeholder="z. B. Vergrößere das mittige Loch auf 8 mm und lasse alle anderen Maße unverändert." /></label>
-          <button className="primary" type="button" disabled={!aiEditInstruction.trim() || stagedCadBusy} onClick={() => void editExistingCadModel()}>{stagedCadBusy ? "Modell wird geändert …" : "Bestehendes Modell ändern"}</button>
-        </div>}
-        {stagedCadPlan && <div className="cadquery-code-panel"><b>{stagedCadPlan.name}</b><p className="small-note">{stagedCadPlan.summary || 'Parametrischer Konstruktionsplan'} · Schritt {stagedCadIndex}/{stagedCadPlan.features.length}</p><ol>{stagedCadPlan.features.map((feature: any, index: number) => <li key={feature.id} style={{opacity:index < stagedCadIndex ? 1 : 0.55}}>{index < stagedCadIndex ? '✓ ' : ''}{feature.name} — {feature.kind} · {feature.dimensions.join(' × ')} mm</li>)}</ol>{stagedCadLog.map((line, index) => <p className="small-note" key={index}>{line}</p>)}</div>}
-\n        <button className="primary" disabled={!aiDescription.trim() || aiCadBusy} onClick={() => void generateAiCad()}>{aiCadBusy ? 'KI konstruiert …' : 'KI-CAD-Auftrag erstellen'}</button>
-        <button className="tool" disabled={!aiDescription.trim()} onClick={buildFigurePrompt}>Alternativ: Figuren-Prompt kopieren</button>
-        {aiNotice && <p className="small-note" role="status">{aiNotice}</p>}
-        <div className="section-rule" />
-        <p className="eyebrow">PARAMETRISCHES FIGUREN-CAD · MODELLQUELLE</p>
-        <p className="small-note">Hier liegt die eigentliche Konstruktionsbeschreibung. Jedes Teil besitzt Maße, Position und Drehung. Du kannst den JSON-Auftrag prüfen und bearbeiten; anschließend baut der OpenCascade-Kern daraus ein echtes CAD-Modell mit STL-, STEP- und 3MF-Ausgabe.</p>
-        <label className="field-label">Parametrischer CAD-Auftrag · JSON
-          <textarea className="ai-textarea ai-json" rows={16} value={figureJson} onChange={(event) => { setFigureJson(event.target.value); setBuiltFigureJson(null); }} placeholder={'Hier erscheint der CAD-Auftrag der KI.\nBeispiel: Quader 40 × 30 × 20 mm, Position X/Y/Z …'} />
-        </label>
-        <p className="small-note">{readAssemblyDocument() ? 'Gültiger Auftrag · ' + readAssemblyDocument()!.parts.length + ' parametrische Bauteile erkannt.' : figureJson.trim() ? 'JSON noch ungültig oder unvollständig. Bitte prüfen.' : 'Noch kein parametrischer Auftrag vorhanden. Zuerst eine Beschreibung eingeben und „KI-CAD-Auftrag erstellen“ wählen.'}</p>
-        <button className="primary" disabled={!figureJson.trim() || busy || status !== 'ready'} onClick={() => void createFigure()}>
-          {busy ? 'CAD-Körper werden berechnet …' : 'Parametrisches CAD-Modell berechnen'}
-        </button>
-        <p className="small-note">Die Maße werden aus diesem Auftrag an den CAD-Kern übergeben. Nach der Berechnung kannst du die Geometrie in der 3D-Ansicht prüfen und als STL, STEP oder 3MF exportieren.</p>
-
-        <div className="section-rule" />
-        <p className="eyebrow">CADQUERY · NEUER RECHENKERN</p>
-        <p className="small-note">Der neue CadQuery-Server ist angebunden. In diesem ersten Schritt kannst du den aktuell gewählten Quader, Zylinder oder die Kugel damit berechnen und als STL/STEP übernehmen. Freie Python-Code-Ausführung folgt erst mit einer abgesicherten Laufzeit.</p>
-        <button className="tool ai-action" disabled={cadQueryBusy || busy} onClick={() => void buildCurrentPrimitiveWithCadQuery()}>{cadQueryBusy ? 'CadQuery rechnet …' : 'Aktuelles Grundmodell mit CadQuery berechnen'}</button>
-        <p className="small-note" role="status">{cadQueryStatus}</p>
-        {cadQueryCode && <div className="cadquery-code-panel">
-          <div className="export-row" style={{justifyContent:'space-between',alignItems:'center'}}>
-            <b>CadQuery-Python · Berechnungsgrundlage</b>
-            <button type="button" className="tool" onClick={() => { void navigator.clipboard?.writeText(cadQueryCode); setCadQueryStatus('CadQuery-Python-Code in die Zwischenablage kopiert.'); }}>Code kopieren</button>
+        {activePage === 'ai' && <div className="tool-page ai-chat-workspace">
+          <div className="ai-chat-heading">
+            <p className="eyebrow">ANYCUBE CAD AGENT</p>
+            <h2>Was möchtest du konstruieren?</h2>
+            <p className="small-note">Beschreibe dein Bauteil oder füge ein Foto, eine Skizze oder technische Zeichnung hinzu. Der Agent erstellt nach Möglichkeit ein parametrisches, maßlich editierbares CAD-Modell. Bei fehlenden kritischen Maßen fragt er nach.</p>
           </div>
-          <p className="small-note">{cadQueryModelInfo}</p>
-          <pre className="ai-textarea ai-json" style={{whiteSpace:'pre',overflowX:'auto',fontSize:12,lineHeight:1.55,maxHeight:320}}>{cadQueryCode}</pre>
-          <p className="small-note">Hinweis: Das ist der lesbare CadQuery-Code zur angeforderten Grundform. Der Server erzeugt das Modell derzeit über eine geprüfte Feature-Beschreibung und führt diesen angezeigten Text noch nicht direkt aus.</p>
-        </div>}
-        <p className="eyebrow">PYTHON CAD · ÜBERGANGSKERN</p>
-        <p className="small-note">Der Python-Code-Editor ist bereits vorhanden. Aktuell rechnet noch Build123d im Hintergrund. Die Umstellung auf CadQuery folgt; bis dahin bleibt dieser Übergangskern sichtbar und testbar.</p>
-        <button className="primary" disabled={!aiDescription.trim() || cadCodeBusy} onClick={() => void generateCadCode()}>{cadCodeBusy ? 'KI schreibt CAD-Code …' : 'Build123d-CAD-Code mit KI erzeugen'}</button>
-        <label className="field-label">CAD-Code / Python<textarea className="ai-textarea ai-json" rows={14} value={cadCode} onChange={(event) => setCadCode(event.target.value)} placeholder="body = Pos(0, 0, 10) * Box(40, 30, 20)\nresult = body" /></label>
-        <button className="tool ai-action" disabled={!cadCode.trim() || cadCodeBusy} onClick={() => void executeCadCode()}>{cadCodeBusy ? 'Build123d rechnet …' : 'CAD-Code prüfen und 3D-Modell erstellen'}</button>
-        <p className="small-note" role="status">{cadCodeStatus}</p>
-        {cadCodeNotes.length > 0 && <ul>{cadCodeNotes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
-        
+          <label className="field-label ai-chat-prompt">Konstruktionsauftrag
+            <textarea className="ai-textarea" rows={6} value={aiDescription} onChange={(event) => setAiDescription(event.target.value)} placeholder="Beispiel: Konstruiere einen Halter mit 80 mm Breite, 40 mm Höhe und zwei Befestigungsbohrungen mit 6 mm Durchmesser …" />
+          </label>
+          <label className="ai-chat-attachment">
+            <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setReferenceImage(event.target.files?.[0] ?? null)} />
+            <span>＋ Bild oder Zeichnung hinzufügen</span>
+          </label>
+          {referenceImage && <div className="ai-attachment-preview"><span>{referenceImage.name} · {(referenceImage.size / 1024 / 1024).toFixed(2)} MB</span><button type="button" className="tool" onClick={() => setReferenceImage(null)}>Entfernen</button></div>}
+          <button className="primary ai-chat-submit" type="button" disabled={(!aiDescription.trim() && !referenceImage) || stagedCadBusy || imageCadBusy} onClick={() => { if (referenceImage) void generateStagedCadFromImage(); else void generateStagedCad(); }}>
+            {stagedCadBusy || imageCadBusy ? 'CAD-Agent konstruiert …' : 'CAD-Modell erstellen'}
+          </button>
+          <p className="small-note">DeepSeek über WaveSpeed · API-Schlüssel bleibt serverseitig in Supabase.</p>
+          {aiNotice && <p className="small-note" role="status">{aiNotice}</p>}
+          {stagedCadPlan && <div className="cadquery-code-panel">
+            <b>{stagedCadPlan.name}</b>
+            <p className="small-note">{stagedCadPlan.summary || 'Parametrischer Konstruktionsplan'} · Schritt {stagedCadIndex}/{stagedCadPlan.features.length}</p>
+            <ol>{stagedCadPlan.features.map((feature: any, index: number) => <li key={feature.id} style={{opacity:index < stagedCadIndex ? 1 : 0.55}}>{index < stagedCadIndex ? '✓ ' : ''}{feature.name} — {feature.kind} · {feature.dimensions.join(' × ')} mm</li>)}</ol>
+            {stagedCadLog.map((line, index) => <p className="small-note" key={index}>{line}</p>)}
+            <label className="field-label">Modell im Chat ändern
+              <textarea className="ai-textarea" rows={3} value={aiEditInstruction} onChange={(event) => setAiEditInstruction(event.target.value)} placeholder="z. B. Vergrößere das mittige Loch auf 8 mm und lasse alle anderen Maße unverändert." />
+            </label>
+            <button className="tool" type="button" disabled={!aiEditInstruction.trim() || stagedCadBusy} onClick={() => void editExistingCadModel()}>{stagedCadBusy ? 'Modell wird geändert …' : 'Änderung übernehmen'}</button>
+          </div>}
         </div>}
         {activePage === 'assembly' && <div className="tool-page">
         <p className="eyebrow">BAUGRUPPEN-EDITOR</p>
