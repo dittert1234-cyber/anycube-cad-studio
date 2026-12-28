@@ -96,8 +96,10 @@ def source_for(features: list[Feature], name: str) -> str:
             expr = f'cq.Workplane("XY").sphere({x / 2:g})'
         elif f.kind == "cone":
             expr = f'cq.Workplane("XY").cone({z:g}, {x / 2:g}, {y / 2:g}, centered=True)'
-        else:
+        elif f.kind == "torus":
             expr = f'cq.Workplane("XY").torus({x / 2 - y / 2:g}, {y / 2:g})'
+        else:
+            expr = f'cq.Workplane("XY").polyline({f.profile!r}).close().extrude({z:g}).translate((0, 0, {-z / 2:g}))'
         lines += [f"# Schritt {i}: {f.name}", f"part_{i} = ({expr}).translate(({f.position[0]:g}, {f.position[1]:g}, {f.position[2]:g}))"]
         if i == 1 or f.operation == "separate":
             lines.append(f"parts.append(part_{i})")
