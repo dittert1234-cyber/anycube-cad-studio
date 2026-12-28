@@ -674,7 +674,6 @@ export default function App() {
   };
 
   const [aiDescription, setAiDescription] = useState('');
-  const [aiJson, setAiJson] = useState('');
   const [aiNotice, setAiNotice] = useState('');
   const [aiCadBusy, setAiCadBusy] = useState(false);
 
@@ -693,7 +692,6 @@ export default function App() {
       const nextJson = JSON.stringify(validation.document, null, 2);
       setFigureJson(nextJson);
       setBuiltFigureJson(null);
-      setAiJson(nextJson);
       setAiNotice('CAD-Auftrag erstellt und strukturell geprüft. ' + validation.document.parts.length + ' Bauteile. Jetzt kannst du das Modell im 3D-Kern aufbauen.');
       setMessage('KI CAD by Dittert: parametrischer CAD-Auftrag übernommen.');
     } catch (error) {
