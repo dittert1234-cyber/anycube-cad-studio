@@ -676,6 +676,12 @@ export default function App() {
   const [aiDescription, setAiDescription] = useState('');
   const [aiNotice, setAiNotice] = useState('');
   const [aiCadBusy, setAiCadBusy] = useState(false);
+  const [cadCode, setCadCode] = useState('');
+  const [cadCodeName, setCadCodeName] = useState('Anycube CAD Modell');
+  const [cadCodeBusy, setCadCodeBusy] = useState(false);
+  const [cadCodeStatus, setCadCodeStatus] = useState('Noch kein CAD-Code erzeugt.');
+  const [cadCodeNotes, setCadCodeNotes] = useState<string[]>([]);
+
 
   const generateAiCad = async () => {
     if (!aiDescription.trim() || aiCadBusy) return;
@@ -697,6 +703,52 @@ export default function App() {
     } catch (error) {
       setAiNotice(error instanceof Error ? error.message : 'Die KI-CAD-Erstellung ist fehlgeschlagen.');
     } finally { setAiCadBusy(false); }
+  };
+
+
+  const generateCadCode = async () => {
+    if (!aiDescription.trim() || cadCodeBusy) return;
+    setCadCodeBusy(true);
+    setCadCodeStatus('WaveSpeed erstellt Build123d-Python-Code …');
+    try {
+      const response = await waveSpeedRequest({ action: 'generate-cad-code', description: aiDescription.trim() }) as any;
+      if (typeof response?.code !== 'string' || !response.code.trim()) throw new Error('Die KI hat keinen ausführbaren CAD-Code geliefert.');
+      setCadCode(response.code);
+      setCadCodeName(typeof response.name === 'string' ? response.name : 'Anycube CAD Modell');
+      setCadCodeNotes(Array.isArray(response.notes) ? response.notes.filter((item: unknown): item is string => typeof item === 'string').slice(0, 12) : []);
+      setCadCodeStatus('CAD-Code erzeugt. Vor der Ausführung wird er serverseitig auf erlaubte Python- und CAD-Befehle geprüft.');
+    } catch (error) {
+      setCadCodeStatus(error instanceof Error ? error.message : 'CAD-Code konnte nicht erzeugt werden.');
+    } finally { setCadCodeBusy(false); }
+  };
+
+  const executeCadCode = async () => {
+    if (!cadCode.trim() || cadCodeBusy) return;
+    setCadCodeBusy(true);
+    setCadCodeStatus('CAD-Code wird geprüft und mit Build123d berechnet …');
+    try {
+      const response = await fetch(BUILD123D_URL + '/code', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: cadCodeName, code: cadCode }),
+      });
+      const result = await response.json().catch(() => ({})) as any;
+      if (!response.ok) throw new Error(result.detail || result.error || ('CAD-Server HTTP ' + response.status));
+      const decode = (encoded: string) => {
+        const binary = atob(encoded); const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        return bytes.buffer;
+      };
+      setStl(decode(result.stl_base64));
+      setStep(decode(result.step_base64));
+      setThreeMf(null);
+      setBuiltParams(null);
+      setBuiltFigureJson(null);
+      setCadCodeStatus('Erfolgreich: Build123d hat den CAD-Code ausgeführt. STL und STEP sind bereit.');
+      setMessage('KI-CAD-Code erfolgreich ausgeführt.');
+      setAiNotice('Code-Modell erstellt. Bitte Geometrie in der 3D-Vorschau kontrollieren.');
+    } catch (error) {
+      setCadCodeStatus(error instanceof Error ? error.message : 'CAD-Code-Ausführung fehlgeschlagen.');
+    } finally { setCadCodeBusy(false); }
   };
 
   const buildFigurePrompt = () => {
@@ -1091,7 +1143,16 @@ ${aiDescription}`;
         {aiNotice && <p className="small-note" role="status">{aiNotice}</p>}
         <label className="field-label">Erzeugtes parametrisches CAD-Dokument<textarea className="ai-textarea ai-json" rows={10} value={figureJson} onChange={(e) => setFigureJson(e.target.value)} placeholder="Der KI-CAD-Agent trägt hier das geprüfte CAD-Dokument ein …" /></label>
         <button className="tool ai-action" disabled={!figureJson.trim() || status !== 'ready' || busy} onClick={() => void createFigure()}>{busy ? '3D-Modell wird berechnet …' : 'Geprüften CAD-Auftrag als 3D-Modell aufbauen'}</button>
-        <p className="small-note">Hinweis: Diese erste Agentenstufe erzeugt sichere parametrische Anycube-Geometriedaten aus Grundkörpern. Freiform-Skulpturen und die direkte Ausführung beliebigen Python-Codes kommen in einer späteren Ausbaustufe.</p>
+
+        <div className="section-rule" />
+        <p className="eyebrow">BUILD123D · CAD-CODE-ENGINE</p>
+        <p className="small-note">Erzeuge parametrischen Python-CAD-Code und führe ihn im Build123d-Server aus. Der Server akzeptiert bewusst nur einen geprüften CAD-Python-Teilumfang – keine Imports, Dateizugriffe oder beliebigen Systembefehle.</p>
+        <button className="primary" disabled={!aiDescription.trim() || cadCodeBusy} onClick={() => void generateCadCode()}>{cadCodeBusy ? 'KI schreibt CAD-Code …' : 'Build123d-CAD-Code mit KI erzeugen'}</button>
+        <label className="field-label">CAD-Code / Python<textarea className="ai-textarea ai-json" rows={14} value={cadCode} onChange={(event) => setCadCode(event.target.value)} placeholder="body = Pos(0, 0, 10) * Box(40, 30, 20)\nresult = body" /></label>
+        <button className="tool ai-action" disabled={!cadCode.trim() || cadCodeBusy} onClick={() => void executeCadCode()}>{cadCodeBusy ? 'Build123d rechnet …' : 'CAD-Code prüfen und 3D-Modell erstellen'}</button>
+        <p className="small-note" role="status">{cadCodeStatus}</p>
+        {cadCodeNotes.length > 0 && <ul>{cadCodeNotes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
+        <p className="small-note">Die strukturierte Figuren-CAD-Stufe bleibt als zusätzlicher Workflow erhalten. Für komplexere technische Formen ist der neue Build123d-Code-Workflow vorgesehen.</p>
         </div>}
         {activePage === 'assembly' && <div className="tool-page">
         <p className="eyebrow">BAUGRUPPEN-EDITOR</p>
