@@ -15,11 +15,12 @@ app.add_middleware(CORSMiddleware, allow_origins=os.getenv("ANYCUBE_ALLOWED_ORIG
 class Feature(BaseModel):
     id: str = Field(min_length=1, max_length=80)
     name: str = Field(default="Bauteil", max_length=120)
-    kind: Literal["box", "cylinder", "sphere", "cone", "torus"]
+    kind: Literal["box", "cylinder", "sphere", "cone", "torus", "extruded_profile"]
     dimensions: tuple[float, float, float]
     position: tuple[float, float, float] = (0, 0, 0)
     operation: Literal["add", "union", "cut", "intersect", "separate"] = "separate"
     stage_note: str = Field(default="", max_length=500)
+    profile: list[tuple[float, float]] | None = Field(default=None, min_length=3, max_length=300)
 
     @model_validator(mode="after")
     def validate_dimensions(self):
@@ -31,6 +32,11 @@ class Feature(BaseModel):
             raise ValueError("Zylinder benötigt gleiche X- und Y-Durchmesser.")
         if self.kind == "torus" and self.dimensions[1] >= self.dimensions[0]:
             raise ValueError("Beim Torus muss der Rohrdurchmesser kleiner als der Außendurchmesser sein.")
+        if self.kind == "extruded_profile":
+            if self.profile is None or len(self.profile) < 3:
+                raise ValueError("Ein extrudiertes Profil benötigt mindestens drei 2D-Punkte.")
+            if any(not (-2000 <= x <= 2000 and -2000 <= y <= 2000) for x, y in self.profile):
+                raise ValueError("Profilpunkte müssen innerhalb ±2000 mm liegen.")
         if any(abs(value) > 5000 for value in self.position):
             raise ValueError("Position außerhalb des erlaubten Bauraums.")
         return self
@@ -50,8 +56,10 @@ def build_feature(f: Feature):
         shape = cq.Workplane("XY").sphere(x / 2)
     elif f.kind == "cone":
         shape = cq.Workplane("XY").cone(z, x / 2, y / 2, centered=True)
-    else:
+    elif f.kind == "torus":
         shape = cq.Workplane("XY").torus(x / 2 - y / 2, y / 2)
+    else:
+        shape = cq.Workplane("XY").polyline(f.profile).close().extrude(z).translate((0, 0, -z / 2))
     return shape.translate(f.position)
 
 def export_3mf(parts) -> bytes:
@@ -118,7 +126,7 @@ def source_for(features: list[Feature], name: str) -> str:
 def health():
     return {"status": "ok", "engine": "cadquery", "version": "0.3.0",
             "python_code_execution": False, "staged_construction": True,
-            "features": ["box", "cylinder", "sphere", "cone", "torus"],
+            "features": ["box", "cylinder", "sphere", "cone", "torus", "extruded_profile"],
             "operations": ["separate", "union", "cut", "intersect"]}
 
 @app.post("/model")
