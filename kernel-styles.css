@@ -329,3 +329,123 @@ body { background:var(--studio-bg); color:var(--studio-text); }
   .workspace-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .workspace-tab:last-child { grid-column: 1 / -1; }
 }
+
+
+/* Minimal AI-first workspace: chat + 3D workbench only */
+.workspace-nav,
+.workspace > .info-panel {
+  display: none !important;
+}
+.workspace {
+  grid-template-columns: minmax(320px, 390px) minmax(0, 1fr);
+  min-height: calc(100vh - 58px);
+}
+.workspace > .panel:not(.info-panel) {
+  min-width: 0;
+  border-right: 1px solid #343d43;
+  padding: 22px 20px;
+  overflow-y: auto;
+}
+.ai-chat-workspace {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 102px);
+  gap: 12px;
+}
+.ai-chat-heading h2 {
+  margin: 0 0 8px;
+  color: #eef4f5;
+  font-size: 21px;
+  line-height: 1.25;
+}
+.ai-chat-heading .small-note {
+  font-size: 12px;
+  line-height: 1.65;
+}
+.ai-chat-prompt {
+  margin-top: 12px;
+  font-size: 12px;
+  color: #d3dddf;
+}
+.ai-chat-prompt .ai-textarea {
+  min-height: 150px;
+  resize: vertical;
+  font-size: 13px;
+  padding: 13px;
+}
+.ai-chat-attachment {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px dashed #4a696d;
+  border-radius: 7px;
+  color: #83d9cd;
+  background: #1b292b;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ai-chat-attachment input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.ai-chat-submit {
+  min-height: 44px;
+  margin-top: 0;
+  font-size: 13px;
+}
+.ai-attachment-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #354c50;
+  border-radius: 7px;
+  color: #c9d8d9;
+  font-size: 11px;
+}
+.ai-attachment-preview .tool {
+  width: auto;
+  flex: 0 0 auto;
+}
+.workspace > .viewport-panel {
+  min-width: 0;
+  min-height: calc(100vh - 58px);
+  border: 0;
+}
+.workspace > .viewport-panel .viewport {
+  min-height: 0;
+}
+@media (max-width: 760px) {
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    min-height: calc(100vh - 58px);
+  }
+  .workspace > .panel:not(.info-panel) {
+    order: 1;
+    max-height: 44vh;
+    min-height: 300px;
+    overflow-y: auto;
+    border-right: 0;
+    border-bottom: 1px solid #343d43;
+  }
+  .ai-chat-workspace {
+    min-height: 0;
+  }
+  .ai-chat-prompt .ai-textarea {
+    min-height: 88px;
+  }
+  .workspace > .viewport-panel {
+    order: 2;
+    min-height: 56vh;
+  }
+  .workspace > .viewport-panel .viewport {
+    min-height: 42vh;
+  }
+}
