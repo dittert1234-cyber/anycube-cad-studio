@@ -106,6 +106,7 @@ export default function App() {
   const [construction, setConstruction] = useState({ length: 80, width: 30, height: 50, thickness: 5, angle: 90, diameter: 24, spacing: 100, gap: 25 });
   const [builtFigureJson, setBuiltFigureJson] = useState<string | null>(null);
   const BUILD123D_URL = 'https://anycube-build123d.onrender.com';
+  const CADQUERY_URL = 'https://anycube-cadquery.onrender.com';
   const [build123dStatus, setBuild123dStatus] = useState('Noch nicht verbunden.');
   const [waveSpeedFile, setWaveSpeedFile] = useState<File | null>(null);
   const [waveSpeedTargetWidth, setWaveSpeedTargetWidth] = useState(60);
@@ -681,7 +682,40 @@ export default function App() {
   const [cadCodeBusy, setCadCodeBusy] = useState(false);
   const [cadCodeStatus, setCadCodeStatus] = useState('Noch kein CAD-Code erzeugt.');
   const [cadCodeNotes, setCadCodeNotes] = useState<string[]>([]);
+  const [cadQueryStatus, setCadQueryStatus] = useState('CadQuery noch nicht getestet.');
+  const [cadQueryBusy, setCadQueryBusy] = useState(false);
 
+
+  const buildCurrentPrimitiveWithCadQuery = async () => {
+    if (cadQueryBusy) return;
+    if (params.kind === 'extrusion') {
+      setCadQueryStatus('CadQuery unterstützt in diesem ersten Verbindungsschritt noch keine Skizzen-Extrusion. Bitte Quader, Zylinder oder Kugel auswählen.');
+      return;
+    }
+    setCadQueryBusy(true);
+    setCadQueryStatus('CadQuery berechnet das aktuelle Grundmodell …');
+    try {
+      const dimensions: [number, number, number] = params.kind === 'sphere'
+        ? [params.diameter, params.diameter, params.diameter]
+        : params.kind === 'cylinder'
+          ? [params.diameter, params.diameter, params.height]
+          : [params.width, params.depth, params.height];
+      const response = await fetch(CADQUERY_URL + '/model', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Anycube ' + params.kind, units: 'mm', features: [{ id: 'main-body', kind: params.kind, dimensions, position: [0, 0, 0] }] }),
+      });
+      const result = await response.json().catch(() => ({})) as any;
+      if (!response.ok) throw new Error(result.detail || 'CadQuery-Server HTTP ' + response.status);
+      const decode = (encoded: string) => { const binary = atob(encoded); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i); return bytes.buffer; };
+      if (typeof result.stl_base64 !== 'string' || typeof result.step_base64 !== 'string') throw new Error('CadQuery hat keine vollständigen STL-/STEP-Daten geliefert.');
+      setStl(decode(result.stl_base64)); setStep(decode(result.step_base64)); setThreeMf(null);
+      setBuiltParams(null); setBuiltFigureJson(null);
+      setCadQueryStatus('Erfolgreich: CadQuery hat das Grundmodell berechnet. STL und STEP sind bereit.');
+      setMessage('CadQuery-Modell erfolgreich erstellt.');
+      setAiNotice('CadQuery-Modell erstellt. Geometrie in der 3D-Vorschau prüfen.');
+    } catch (error) { setCadQueryStatus(error instanceof Error ? error.message : 'CadQuery-Berechnung fehlgeschlagen.'); }
+    finally { setCadQueryBusy(false); }
+  };
 
   const generateAiCad = async () => {
     if (!aiDescription.trim() || aiCadBusy) return;
@@ -1110,6 +1144,10 @@ ${aiDescription}`;
         {/* Der bisherige JSON-Figurenworkflow bleibt intern erhalten, ist aber vorerst aus der Oberfläche ausgeblendet. */}
 
         <div className="section-rule" />
+        <p className="eyebrow">CADQUERY · NEUER RECHENKERN</p>
+        <p className="small-note">Der neue CadQuery-Server ist angebunden. In diesem ersten Schritt kannst du den aktuell gewählten Quader, Zylinder oder die Kugel damit berechnen und als STL/STEP übernehmen. Freie Python-Code-Ausführung folgt erst mit einer abgesicherten Laufzeit.</p>
+        <button className="tool ai-action" disabled={cadQueryBusy || busy} onClick={() => void buildCurrentPrimitiveWithCadQuery()}>{cadQueryBusy ? 'CadQuery rechnet …' : 'Aktuelles Grundmodell mit CadQuery berechnen'}</button>
+        <p className="small-note" role="status">{cadQueryStatus}</p>
         <p className="eyebrow">PYTHON CAD · ÜBERGANGSKERN</p>
         <p className="small-note">Der Python-Code-Editor ist bereits vorhanden. Aktuell rechnet noch Build123d im Hintergrund. Die Umstellung auf CadQuery folgt; bis dahin bleibt dieser Übergangskern sichtbar und testbar.</p>
         <button className="primary" disabled={!aiDescription.trim() || cadCodeBusy} onClick={() => void generateCadCode()}>{cadCodeBusy ? 'KI schreibt CAD-Code …' : 'Build123d-CAD-Code mit KI erzeugen'}</button>
