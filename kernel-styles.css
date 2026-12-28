@@ -284,3 +284,48 @@ body { background:var(--studio-bg); color:var(--studio-text); }
 .assembly-part strong { font-size: 13px; overflow-wrap: anywhere; }
 .assembly-part small { color: var(--muted, #a5b2bf); font-size: 11px; line-height: 1.4; }
 .assembly-part .tool { flex: 0 0 auto; padding: 7px 10px; }
+
+
+/* Separate, clearly selectable work areas */
+.workspace-nav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #26384b;
+  background: #101b29;
+}
+.workspace-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid #2b4057;
+  border-radius: 10px;
+  background: #172638;
+  color: #c9d8e8;
+  text-align: left;
+  cursor: pointer;
+}
+.workspace-tab strong { font-size: 13px; }
+.workspace-tab small { color: #8fa6bd; font-size: 11px; }
+.workspace-tab.active {
+  border-color: #59a9ff;
+  background: #1d3853;
+  color: #fff;
+  box-shadow: inset 0 0 0 1px #59a9ff;
+}
+.tool-page { min-width: 0; }
+.panel-hidden { display: none !important; }
+@media (max-width: 900px) {
+  .workspace-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px; gap: 7px; }
+  .workspace-tab { padding: 10px; }
+  .workspace-tab strong { font-size: 12px; }
+  .workspace-tab small { font-size: 10px; }
+}
+@media (max-width: 520px) {
+  .workspace-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workspace-tab:last-child { grid-column: 1 / -1; }
+}
