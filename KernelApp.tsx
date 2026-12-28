@@ -107,17 +107,9 @@ export default function App() {
   const [constructionType, setConstructionType] = useState<'angle' | 'knob' | 'grip' | 'clamp' | 'towel'>('angle');
   const [construction, setConstruction] = useState({ length: 80, width: 30, height: 50, thickness: 5, angle: 90, diameter: 24, spacing: 100, gap: 25 });
   const [builtFigureJson, setBuiltFigureJson] = useState<string | null>(null);
-  const BUILD123D_URL = 'https://anycube-build123d.onrender.com';
   const CADQUERY_URL = 'https://anycube-cadquery.onrender.com';
+  const BUILD123D_URL = 'https://anycube-build123d.onrender.com';
   const [build123dStatus, setBuild123dStatus] = useState('Noch nicht verbunden.');
-  const [waveSpeedFile, setWaveSpeedFile] = useState<File | null>(null);
-  const [waveSpeedTargetWidth, setWaveSpeedTargetWidth] = useState(60);
-  const [waveSpeedTargetLength, setWaveSpeedTargetLength] = useState(60);
-  const [waveSpeedTargetHeight, setWaveSpeedTargetHeight] = useState(100);
-  const [waveSpeedBusy, setWaveSpeedBusy] = useState(false);
-  const [waveSpeedId, setWaveSpeedId] = useState('');
-  const [waveSpeedStatus, setWaveSpeedStatus] = useState('Noch kein Bild-zu-3D-Auftrag gestartet.');
-  const [waveSpeedDetails, setWaveSpeedDetails] = useState('');
   const [spardoseDiameter, setSpardoseDiameter] = useState(50);
   const [spardoseHeight, setSpardoseHeight] = useState(90);
   const [spardoseWall, setSpardoseWall] = useState(2.4);
@@ -431,80 +423,6 @@ export default function App() {
     return data as { id?: string; prediction_id?: string; status?: string; error?: string; data?: { id?: string; prediction_id?: string; status?: string } };
   };
 
-  const startWaveSpeed = async () => {
-    if (!waveSpeedFile || waveSpeedBusy) return;
-    if (waveSpeedFile.size > 8 * 1024 * 1024) {
-      setWaveSpeedStatus('Bild zu groß. Bitte ein Bild unter 8 MB verwenden.');
-      return;
-    }
-    setWaveSpeedBusy(true); setWaveSpeedStatus('Bild wird übertragen und 3D-Auftrag gestartet …'); setWaveSpeedDetails('');
-    try {
-      const image = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Bild konnte nicht gelesen werden.'));
-        reader.onerror = () => reject(new Error('Bild konnte nicht gelesen werden.'));
-        reader.readAsDataURL(waveSpeedFile);
-      });
-      const data = await waveSpeedRequest({ action: 'submit', image, resolution: '1024', texture_size: 2048, target_face_count: 200000, remove_background: true });
-      const id = data.id || data.data?.id || data.prediction_id || data.data?.prediction_id || '';
-      setWaveSpeedId(typeof id === 'string' ? id : '');
-      setWaveSpeedDetails(JSON.stringify(data, null, 2));
-      setWaveSpeedStatus(id ? 'Auftrag wurde angenommen. Die KI erstellt jetzt das 3D-Modell.' : 'Antwort erhalten. Bitte die Rückgabe prüfen; es wurde keine Auftrags-ID erkannt.');
-    } catch (error) {
-      setWaveSpeedStatus(error instanceof Error ? error.message : 'WaveSpeed-Aufruf fehlgeschlagen.');
-    } finally { setWaveSpeedBusy(false); }
-  };
-
-  const checkWaveSpeedResult = async () => {
-    if (!waveSpeedId || waveSpeedBusy) return;
-    setWaveSpeedBusy(true); setWaveSpeedStatus('WaveSpeed-Auftrag wird geprüft …');
-    try {
-      // Poll until the prediction is complete, failed, or reaches the 15-minute safety limit.
-      const started = Date.now();
-      let result: any = null;
-      while (Date.now() - started < 15 * 60 * 1000) {
-        result = await waveSpeedRequest({ action: 'result', id: waveSpeedId }) as any;
-        setWaveSpeedDetails(JSON.stringify(result, null, 2));
-        const payload = result?.data ?? result;
-        const state = String(payload?.status ?? result?.status ?? '').toLowerCase();
-        if (['completed', 'succeeded', 'success', 'done'].includes(state)) break;
-        if (['failed', 'error', 'cancelled', 'canceled'].includes(state)) {
-          throw new Error(payload?.error || result?.error || `WaveSpeed-Auftrag fehlgeschlagen: ${state}`);
-        }
-        setWaveSpeedStatus(`3D-Modell wird erstellt (Status: ${state || 'in Bearbeitung'}). Nächste Prüfung in 5 Sekunden …`);
-        await new Promise((resolve) => window.setTimeout(resolve, 5000));
-      }
-      if (!result || Date.now() - started >= 15 * 60 * 1000) {
-        setWaveSpeedStatus('Die Erstellung dauert länger. Du kannst die Statusprüfung erneut starten.');
-        return;
-      }
-      const payload = result?.data ?? result;
-      const urls: string[] = [];
-      const collect = (value: unknown, key = '') => {
-        if (typeof value === 'string' && /^https:\/\//i.test(value) && /(output|url|glb|model|file)/i.test(key)) urls.push(value);
-        else if (Array.isArray(value)) value.forEach((item) => collect(item, key));
-        else if (value && typeof value === 'object') Object.entries(value as Record<string, unknown>).forEach(([childKey, child]) => collect(child, childKey));
-      };
-      collect(payload);
-      const modelUrl = urls.find((url) => /\.glb(?:\?|$)/i.test(url)) ?? urls[0];
-      if (!modelUrl) throw new Error('WaveSpeed meldet Fertigstellung, liefert aber keine erkennbare Modelldatei. Technische Antwort bitte prüfen.');
-      setWaveSpeedStatus('Modell fertig. Datei wird heruntergeladen und in Anycube geöffnet …');
-      const response = await fetch(modelUrl);
-      if (!response.ok) throw new Error(`Modelldatei konnte nicht geladen werden (HTTP ${response.status}).`);
-      const blob = await response.blob();
-      const file = new File([blob], `anycube-wavespeed-${waveSpeedId}.glb`, { type: 'model/gltf-binary' });
-      const localUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = localUrl; anchor.download = file.name; anchor.style.display = 'none';
-      document.body.appendChild(anchor); anchor.click(); anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(localUrl), 60000);
-      await importFile(file, { width: waveSpeedTargetWidth, length: waveSpeedTargetLength, height: waveSpeedTargetHeight });
-      setWaveSpeedStatus(`Fertig: Modell importiert und auf ${waveSpeedTargetWidth} × ${waveSpeedTargetLength} × ${waveSpeedTargetHeight} mm (Breite × Länge × Höhe) skaliert. Für den 3D-Druck bitte anschließend Geometrie prüfen und als STL/3MF exportieren.`);
-    } catch (error) {
-      setWaveSpeedStatus(error instanceof Error ? error.message : 'Abfrage oder Download fehlgeschlagen.');
-    } finally { setWaveSpeedBusy(false); }
-  };
-
   const update = useCallback(<K extends keyof PrimitiveParameters,>(key: K, value: PrimitiveParameters[K]) => {
     setParams((current) => ({ ...current, [key]: value }));
   }, []);
@@ -706,14 +624,7 @@ export default function App() {
   const [referenceImage, setReferenceImage] = useState<File | null>(null);
   const [imageCadBusy, setImageCadBusy] = useState(false);
   const [aiNotice, setAiNotice] = useState('');
-  const [aiCadBusy, setAiCadBusy] = useState(false);
-  const [cadCode, setCadCode] = useState('');
-  const [cadCodeName, setCadCodeName] = useState('Anycube CAD Modell');
-  const [cadCodeBusy, setCadCodeBusy] = useState(false);
-  const [cadCodeStatus, setCadCodeStatus] = useState('Noch kein CAD-Code erzeugt.');
-  const [cadCodeNotes, setCadCodeNotes] = useState<string[]>([]);
   const [cadQueryStatus, setCadQueryStatus] = useState('CadQuery noch nicht getestet.');
-  const [cadQueryBusy, setCadQueryBusy] = useState(false);
   const [cadQueryCode, setCadQueryCode] = useState('');
   const [cadQueryModelInfo, setCadQueryModelInfo] = useState('');
   const [stagedCadBusy, setStagedCadBusy] = useState(false);
@@ -721,47 +632,6 @@ export default function App() {
   const [stagedCadLog, setStagedCadLog] = useState<string[]>([]);
   const [stagedCadIndex, setStagedCadIndex] = useState(0);
   const [aiEditInstruction, setAiEditInstruction] = useState('');
-
-
-
-  const buildCurrentPrimitiveWithCadQuery = async () => {
-    if (cadQueryBusy) return;
-    if (params.kind === 'extrusion') {
-      setCadQueryStatus('CadQuery unterstützt in diesem ersten Verbindungsschritt noch keine Skizzen-Extrusion. Bitte Quader, Zylinder oder Kugel auswählen.');
-      return;
-    }
-    setCadQueryBusy(true);
-    setCadQueryStatus('CadQuery berechnet das aktuelle Grundmodell …');
-    try {
-      const dimensions: [number, number, number] = params.kind === 'sphere'
-        ? [params.diameter, params.diameter, params.diameter]
-        : params.kind === 'cylinder'
-          ? [params.diameter, params.diameter, params.height]
-          : [params.width, params.depth, params.height];
-      const [a, b, h] = dimensions;
-      const script = params.kind === 'box'
-        ? `import cadquery as cq\\n\\n# Maße in mm\\nwidth, depth, height = ${a}, ${b}, ${h}\\nresult = cq.Workplane("XY").box(width, depth, height, centered=(True, True, False))\\n\\n# Export\\ncq.exporters.export(result, "anycube.stl")\\ncq.exporters.export(result, "anycube.step")`
-        : params.kind === 'cylinder'
-          ? `import cadquery as cq\\n\\n# Maße in mm\\ndiameter, height = ${a}, ${h}\\nresult = cq.Workplane("XY").cylinder(height, diameter / 2, centered=(True, True, False))\\n\\n# Export\\ncq.exporters.export(result, "anycube.stl")\\ncq.exporters.export(result, "anycube.step")`
-          : `import cadquery as cq\\n\\n# Maße in mm\\ndiameter = ${a}\\nresult = cq.Workplane("XY").sphere(diameter / 2)\\n\\n# Export\\ncq.exporters.export(result, "anycube.stl")\\ncq.exporters.export(result, "anycube.step")`;
-      setCadQueryCode(script);
-      setCadQueryModelInfo(`${names[params.kind]} · ${dimensions.join(' × ')} mm · STL und STEP`);
-      const response = await fetch(CADQUERY_URL + '/model', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: 'Anycube ' + params.kind, units: 'mm', features: [{ id: 'main-body', kind: params.kind, dimensions, position: [0, 0, 0] }] }),
-      });
-      const result = await response.json().catch(() => ({})) as any;
-      if (!response.ok) throw new Error(result.detail || 'CadQuery-Server HTTP ' + response.status);
-      const decode = (encoded: string) => { const binary = atob(encoded); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i); return bytes.buffer; };
-      if (typeof result.stl_base64 !== 'string' || typeof result.step_base64 !== 'string') throw new Error('CadQuery hat keine vollständigen STL-/STEP-Daten geliefert.');
-      setStl(decode(result.stl_base64)); setStep(decode(result.step_base64)); setThreeMf(null);
-      setBuiltParams(null); setBuiltFigureJson(null);
-      setCadQueryStatus('Erfolgreich: CadQuery hat das Grundmodell berechnet. STL und STEP sind bereit.');
-      setMessage('CadQuery-Modell erfolgreich erstellt.');
-      setAiNotice('CadQuery-Modell erstellt. Geometrie in der 3D-Vorschau prüfen.');
-    } catch (error) { setCadQueryStatus(error instanceof Error ? error.message : 'CadQuery-Berechnung fehlgeschlagen.'); }
-    finally { setCadQueryBusy(false); }
-  };
 
 
 
@@ -834,7 +704,7 @@ export default function App() {
   };
 
   const generateStagedCad = async () => {
-    if (!aiDescription.trim() || stagedCadBusy || cadQueryBusy) return;
+    if (!aiDescription.trim() || stagedCadBusy) return;
     const maxAttempts = 3;
     let lastFailure = '';
     setStagedCadBusy(true); setStagedCadIndex(0); setStagedCadLog([]); setStagedCadPlan(null); setCadQueryCode('');
@@ -904,7 +774,7 @@ export default function App() {
   };
 
   const editExistingCadModel = async () => {
-    if (!stagedCadPlan || !aiEditInstruction.trim() || stagedCadBusy || cadQueryBusy) return;
+    if (!stagedCadPlan || !aiEditInstruction.trim() || stagedCadBusy) return;
     setStagedCadBusy(true); setStagedCadIndex(0); setStagedCadLog([]);
     let lastFailure = '';
     try {
@@ -959,100 +829,6 @@ export default function App() {
       setCadQueryStatus(message); setAiNotice(message);
     } finally { setStagedCadBusy(false); }
   };
-  const generateAiCad = async () => {
-    if (!aiDescription.trim() || aiCadBusy) return;
-    setAiCadBusy(true);
-    setAiNotice('WaveSpeed KI analysiert die Konstruktion und erstellt parametrische CAD-Daten …');
-    try {
-      const response = await waveSpeedRequest({
-        action: 'generate-cad',
-        description: aiDescription.trim(),
-        model: 'deepseek/deepseek-v4-flash',
-      }) as any;
-      const validation = validateFigureCadDocument(response?.document);
-      if (!validation.valid) throw new Error('Die KI-Antwort hat die CAD-Prüfung nicht bestanden: ' + validation.errors.slice(0, 5).join(' '));
-      const nextJson = JSON.stringify(validation.document, null, 2);
-      setFigureJson(nextJson);
-      setBuiltFigureJson(null);
-      setAiNotice('CAD-Auftrag erstellt und strukturell geprüft. ' + validation.document.parts.length + ' Bauteile. Jetzt kannst du das Modell im 3D-Kern aufbauen.');
-      setMessage('KI CAD by Dittert: parametrischer CAD-Auftrag übernommen.');
-    } catch (error) {
-      setAiNotice(error instanceof Error ? error.message : 'Die KI-CAD-Erstellung ist fehlgeschlagen.');
-    } finally { setAiCadBusy(false); }
-  };
-
-
-  const generateCadCode = async () => {
-    if (!aiDescription.trim() || cadCodeBusy) return;
-    setCadCodeBusy(true);
-    setCadCodeStatus('WaveSpeed erstellt Build123d-Python-Code …');
-    try {
-      const response = await waveSpeedRequest({ action: 'generate-cad-code', description: aiDescription.trim() }) as any;
-      if (typeof response?.code !== 'string' || !response.code.trim()) throw new Error('Die KI hat keinen ausführbaren CAD-Code geliefert.');
-      setCadCode(response.code);
-      setCadCodeName(typeof response.name === 'string' ? response.name : 'Anycube CAD Modell');
-      setCadCodeNotes(Array.isArray(response.notes) ? response.notes.filter((item: unknown): item is string => typeof item === 'string').slice(0, 12) : []);
-      setCadCodeStatus('CAD-Code erzeugt. Vor der Ausführung wird er serverseitig auf erlaubte Python- und CAD-Befehle geprüft.');
-    } catch (error) {
-      setCadCodeStatus(error instanceof Error ? error.message : 'CAD-Code konnte nicht erzeugt werden.');
-    } finally { setCadCodeBusy(false); }
-  };
-
-  const executeCadCode = async () => {
-    if (!cadCode.trim() || cadCodeBusy) return;
-    setCadCodeBusy(true);
-    setCadCodeStatus('CAD-Code wird geprüft und mit Build123d berechnet …');
-    try {
-      const response = await fetch(BUILD123D_URL + '/code', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: cadCodeName, code: cadCode }),
-      });
-      const result = await response.json().catch(() => ({})) as any;
-      if (!response.ok) throw new Error(result.detail || result.error || ('CAD-Server HTTP ' + response.status));
-      const decode = (encoded: string) => {
-        const binary = atob(encoded); const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-        return bytes.buffer;
-      };
-      setStl(decode(result.stl_base64));
-      setStep(decode(result.step_base64));
-      setThreeMf(null);
-      setBuiltParams(null);
-      setBuiltFigureJson(null);
-      setCadCodeStatus('Erfolgreich: Build123d hat den CAD-Code ausgeführt. STL und STEP sind bereit.');
-      setMessage('KI-CAD-Code erfolgreich ausgeführt.');
-      setAiNotice('Code-Modell erstellt. Bitte Geometrie in der 3D-Vorschau kontrollieren.');
-    } catch (error) {
-      setCadCodeStatus(error instanceof Error ? error.message : 'CAD-Code-Ausführung fehlgeschlagen.');
-    } finally { setCadCodeBusy(false); }
-  };
-
-  const buildFigurePrompt = () => {
-    const prompt = `Du bist der Anycube Figuren-CAD-Konstrukteur. Erzeuge aus meiner Beschreibung eine maßhaltige, mehrteilige 3D-Figur. Gib ausschließlich ein JSON-Objekt nach diesem Schema zurück:
-{
-  "schema": "anycube.figure",
-  "version": 1,
-  "name": "Figurenname",
-  "units": "mm",
-  "targetHeight": 120,
-  "parts": [
-    {
-      "id": "body",
-      "name": "Körper",
-      "kind": "cylinder",
-      "dimensions": { "diameter": 28, "height": 55 },
-      "position": { "x": 0, "y": 0, "z": 0 },
-      "rotation": { "x": 0, "y": 0, "z": 0 },
-      "parentId": null,
-      "assembly": "union"
-    }
-  ]
-}
-Regeln: Maße und Positionen in mm. Erlaubte Grundformen sind box, cylinder und sphere. Quader brauchen width/depth/height, Zylinder diameter/height, Kugeln diameter. Jede Komponente erhält eindeutige id, name, position, rotation, parentId (ID oder null) und assembly (union oder separate). Drehungen in Grad. Alle Positionen sind relativ zum Figurenursprung; Elternteile dienen nur der logischen Zuordnung. Maximal 100 Teile. Die Figur soll druckbar konstruiert sein: Teile ausreichend dick, keine unrealistischen dünnen Verbindungen. Verwende einfache Volumenkörper, keine Meshes. Erfinde keine kritischen Maße; frage bei fehlenden Angaben nach. Beschreibung:
-${aiDescription}`;
-    void navigator.clipboard.writeText(prompt).then(() => setAiNotice('Figuren-CAD-Prompt kopiert. In ChatGPT einfügen und bei Bedarf ein Referenzbild mitsenden.')).catch(() => setAiNotice('Kopieren nicht möglich. Prompt bitte manuell kopieren.'));
-  };
-
   const readAssemblyDocument = (): FigureCadDocument | null => {
     try {
       const parsed: unknown = JSON.parse(figureJson.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
@@ -1355,84 +1131,35 @@ ${aiDescription}`;
         <label className="field-label">Material- / Wandstärke (mm)<input type="number" min="2" value={construction.thickness} onChange={(e) => setConstruction((v) => ({ ...v, thickness: Number(e.target.value) }))} /></label>
         <button className="tool ai-action" disabled={status !== 'ready' || busy} onClick={() => void buildConstructionTemplate()}>Vorlage als 3D-Modell erstellen</button>
         </div>}
-        {activePage === 'ai' && <div className="tool-page">
-        <p className="eyebrow">PYTHON CAD WORKSPACE</p><h2>Python-CAD-Arbeitsplatz</h2><p className="small-note">Hier laufen Bild-zu-3D, KI-Konstruktion und parametrische Modellierung zusammen. Grundsatz: Anycube versucht zuerst ein editierbares CAD-Modell zu erzeugen; Mesh ist der Fallback für organische Formen.</p><div className="section-rule" /><p className="eyebrow">BILD ZU 3D · WAVESPEED</p>
-        <p className="small-note">Bild-zu-3D erzeugt derzeit ein Mesh (GLB) als Formvorlage. Es wird nicht automatisch in parametrisches CAD zurückverwandelt. Für maßlich editierbare Konstruktionen nutze darunter die KI-CAD-Erstellung; die automatische Bild-zu-CadQuery-Rekonstruktion ist ein nächster Entwicklungsschritt. WaveSpeed-Aufträge können kostenpflichtig sein.</p>
-        <div className="field-grid">
-          <label className="field-label">Gewünschte Breite (mm)
-            <input type="number" min="1" max="1000" step="1" value={waveSpeedTargetWidth} onChange={(event) => setWaveSpeedTargetWidth(Math.max(1, Number(event.target.value) || 1))} />
-          </label>
-          <label className="field-label">Gewünschte Länge (mm)
-            <input type="number" min="1" max="1000" step="1" value={waveSpeedTargetLength} onChange={(event) => setWaveSpeedTargetLength(Math.max(1, Number(event.target.value) || 1))} />
-          </label>
-          <label className="field-label">Gewünschte Höhe (mm)
-            <input type="number" min="1" max="1000" step="1" value={waveSpeedTargetHeight} onChange={(event) => setWaveSpeedTargetHeight(Math.max(1, Number(event.target.value) || 1))} />
-          </label>
-        </div>
-        <p className="small-note">Alle drei Maße werden beim Import exakt eingestellt. Dadurch können sich die Proportionen des KI-Modells verändern.</p>
-        <label className="field-label">Referenzbild (PNG/JPG/WEBP)
-          <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { setWaveSpeedFile(event.target.files?.[0] ?? null); setWaveSpeedId(''); setWaveSpeedDetails(''); }} />
-        </label>
-        {waveSpeedFile && <p className="small-note">Ausgewählt: {waveSpeedFile.name} · {(waveSpeedFile.size / 1024 / 1024).toFixed(2)} MB</p>}
-        <button className="tool ai-action" disabled={!waveSpeedFile || waveSpeedBusy} onClick={() => void startWaveSpeed()}>{waveSpeedBusy ? 'WaveSpeed arbeitet …' : 'Bild an WaveSpeed senden'}</button>
-        <button className="tool" disabled={!waveSpeedId || waveSpeedBusy} onClick={() => void checkWaveSpeedResult()}>3D-Ergebnis / Status prüfen</button>
-        <p className="small-note" role="status">{waveSpeedStatus}</p>
-        {waveSpeedDetails && <details><summary className="small-note">Technische Antwort anzeigen</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:10,color:'#a9c5cc'}}>{waveSpeedDetails}</pre></details>}
-        <div className="section-rule" /><p className="eyebrow">KI-KONSTRUKTION · WAVESPEED LLM</p>
-        <p className="small-note">Beschreibe dein Bauteil oder deine Figur möglichst mit bekannten Maßen. Die KI erstellt eine parametrische Teileliste mit Abmessungen, Positionen und Verbindungen. Anycube validiert sie und übergibt sie anschließend an den OpenCascade-Kern.</p>
-        <label className="field-label">Referenzbild für parametrisches Bild-CAD<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setReferenceImage(event.target.files?.[0] ?? null)} /></label>
-        {referenceImage && <p className="small-note">Bild gewählt: {referenceImage.name} · {(referenceImage.size / 1024 / 1024).toFixed(2)} MB</p>}
-        <button className="primary" type="button" disabled={!referenceImage || imageCadBusy || stagedCadBusy} onClick={() => void generateStagedCadFromImage()}>{imageCadBusy ? 'Bild wird analysiert und konstruiert …' : 'Bild analysieren und parametrisch konstruieren'}</button>
-        <label className="field-label">Was soll konstruiert werden?<textarea className="ai-textarea" rows={5} value={aiDescription} onChange={(e) => setAiDescription(e.target.value)} placeholder="z. B. Eine Spardose, 120 mm hoch, 60 mm Durchmesser, mit Münzschlitz und separatem Schraubdeckel." /></label>
-        <p className="small-note">Modell: DeepSeek V4 Flash über WaveSpeed · API-Schlüssel bleibt sicher in Supabase.</p>
-
-        <button className="tool" type="button" onClick={() => setAiDescription('Erstelle eine druckbare, freundliche kleine Roboter-Figur, etwa 100 mm hoch, auf einer stabilen runden Standplatte. Aufbau von unten nach oben: runde flache Grundplatte, zwei getrennte breite Füße, zwei kurze Beine, ein kompakter rechteckiger Körper mit leicht abgerundeter Anmutung durch einfache Grundkörper, zwei seitliche Arme, ein kugelförmiger Kopf, zwei kleine Augen und eine kurze Antenne. Nutze passende CadQuery-Grundkörper und sinnvolle Positionen. Gliedmaßen dürfen separate Körper sein; verbundene Teile sollen vereinigt werden. Maße so wählen, dass nichts schwebt und die Figur gut 3D-druckbar ist. Baue in 8 bis 14 klaren Schritten von unten nach oben.')}>Beispiel-Figur laden: kleiner Roboter</button>
-        <button className="primary" disabled={!aiDescription.trim() || stagedCadBusy} onClick={() => void generateStagedCad()}>{stagedCadBusy ? 'KI baut CAD Schritt für Schritt …' : 'Dittert-Modus: Konstruktion von unten nach oben'}</button>
-        <p className="small-note">Die KI erstellt aus Text oder Referenzbild einen geordneten parametrischen Bauplan. CadQuery berechnet nach jedem Bauteil den Zwischenstand. Bildkonturen können als extrudierte 2D-Profile übernommen werden; komplexe Gitter und Schrift benötigen weitere CAD-Features.</p>
-        {stagedCadPlan && <div className="cadquery-code-panel">
-          <b>Bestehendes Modell gezielt ändern</b>
-          <p className="small-note">Anycube übergibt den aktuellen parametrischen Bauplan an die KI. Nicht betroffene Features sollen erhalten bleiben; CadQuery prüft danach das vollständige Modell.</p>
-          <label className="field-label">Gewünschte Änderung<textarea className="ai-textarea" rows={3} value={aiEditInstruction} onChange={(event) => setAiEditInstruction(event.target.value)} placeholder="z. B. Vergrößere das mittige Loch auf 8 mm und lasse alle anderen Maße unverändert." /></label>
-          <button className="primary" type="button" disabled={!aiEditInstruction.trim() || stagedCadBusy} onClick={() => void editExistingCadModel()}>{stagedCadBusy ? "Modell wird geändert …" : "Bestehendes Modell ändern"}</button>
-        </div>}
-        {stagedCadPlan && <div className="cadquery-code-panel"><b>{stagedCadPlan.name}</b><p className="small-note">{stagedCadPlan.summary || 'Parametrischer Konstruktionsplan'} · Schritt {stagedCadIndex}/{stagedCadPlan.features.length}</p><ol>{stagedCadPlan.features.map((feature: any, index: number) => <li key={feature.id} style={{opacity:index < stagedCadIndex ? 1 : 0.55}}>{index < stagedCadIndex ? '✓ ' : ''}{feature.name} — {feature.kind} · {feature.dimensions.join(' × ')} mm</li>)}</ol>{stagedCadLog.map((line, index) => <p className="small-note" key={index}>{line}</p>)}</div>}
-\n        <button className="primary" disabled={!aiDescription.trim() || aiCadBusy} onClick={() => void generateAiCad()}>{aiCadBusy ? 'KI konstruiert …' : 'KI-CAD-Auftrag erstellen'}</button>
-        <button className="tool" disabled={!aiDescription.trim()} onClick={buildFigurePrompt}>Alternativ: Figuren-Prompt kopieren</button>
-        {aiNotice && <p className="small-note" role="status">{aiNotice}</p>}
-        <div className="section-rule" />
-        <p className="eyebrow">PARAMETRISCHES FIGUREN-CAD · MODELLQUELLE</p>
-        <p className="small-note">Hier liegt die eigentliche Konstruktionsbeschreibung. Jedes Teil besitzt Maße, Position und Drehung. Du kannst den JSON-Auftrag prüfen und bearbeiten; anschließend baut der OpenCascade-Kern daraus ein echtes CAD-Modell mit STL-, STEP- und 3MF-Ausgabe.</p>
-        <label className="field-label">Parametrischer CAD-Auftrag · JSON
-          <textarea className="ai-textarea ai-json" rows={16} value={figureJson} onChange={(event) => { setFigureJson(event.target.value); setBuiltFigureJson(null); }} placeholder={'Hier erscheint der CAD-Auftrag der KI.\nBeispiel: Quader 40 × 30 × 20 mm, Position X/Y/Z …'} />
-        </label>
-        <p className="small-note">{readAssemblyDocument() ? 'Gültiger Auftrag · ' + readAssemblyDocument()!.parts.length + ' parametrische Bauteile erkannt.' : figureJson.trim() ? 'JSON noch ungültig oder unvollständig. Bitte prüfen.' : 'Noch kein parametrischer Auftrag vorhanden. Zuerst eine Beschreibung eingeben und „KI-CAD-Auftrag erstellen“ wählen.'}</p>
-        <button className="primary" disabled={!figureJson.trim() || busy || status !== 'ready'} onClick={() => void createFigure()}>
-          {busy ? 'CAD-Körper werden berechnet …' : 'Parametrisches CAD-Modell berechnen'}
-        </button>
-        <p className="small-note">Die Maße werden aus diesem Auftrag an den CAD-Kern übergeben. Nach der Berechnung kannst du die Geometrie in der 3D-Ansicht prüfen und als STL, STEP oder 3MF exportieren.</p>
-
-        <div className="section-rule" />
-        <p className="eyebrow">CADQUERY · NEUER RECHENKERN</p>
-        <p className="small-note">Der neue CadQuery-Server ist angebunden. In diesem ersten Schritt kannst du den aktuell gewählten Quader, Zylinder oder die Kugel damit berechnen und als STL/STEP übernehmen. Freie Python-Code-Ausführung folgt erst mit einer abgesicherten Laufzeit.</p>
-        <button className="tool ai-action" disabled={cadQueryBusy || busy} onClick={() => void buildCurrentPrimitiveWithCadQuery()}>{cadQueryBusy ? 'CadQuery rechnet …' : 'Aktuelles Grundmodell mit CadQuery berechnen'}</button>
-        <p className="small-note" role="status">{cadQueryStatus}</p>
-        {cadQueryCode && <div className="cadquery-code-panel">
-          <div className="export-row" style={{justifyContent:'space-between',alignItems:'center'}}>
-            <b>CadQuery-Python · Berechnungsgrundlage</b>
-            <button type="button" className="tool" onClick={() => { void navigator.clipboard?.writeText(cadQueryCode); setCadQueryStatus('CadQuery-Python-Code in die Zwischenablage kopiert.'); }}>Code kopieren</button>
+        {activePage === 'ai' && <div className="tool-page ai-chat-workspace">
+          <div className="ai-chat-heading">
+            <p className="eyebrow">ANYCUBE CAD AGENT</p>
+            <h2>Was möchtest du konstruieren?</h2>
+            <p className="small-note">Beschreibe dein Bauteil oder füge ein Foto, eine Skizze oder technische Zeichnung hinzu. Der Agent erstellt nach Möglichkeit ein parametrisches, maßlich editierbares CAD-Modell. Bei fehlenden kritischen Maßen fragt er nach.</p>
           </div>
-          <p className="small-note">{cadQueryModelInfo}</p>
-          <pre className="ai-textarea ai-json" style={{whiteSpace:'pre',overflowX:'auto',fontSize:12,lineHeight:1.55,maxHeight:320}}>{cadQueryCode}</pre>
-          <p className="small-note">Hinweis: Das ist der lesbare CadQuery-Code zur angeforderten Grundform. Der Server erzeugt das Modell derzeit über eine geprüfte Feature-Beschreibung und führt diesen angezeigten Text noch nicht direkt aus.</p>
-        </div>}
-        <p className="eyebrow">PYTHON CAD · ÜBERGANGSKERN</p>
-        <p className="small-note">Der Python-Code-Editor ist bereits vorhanden. Aktuell rechnet noch Build123d im Hintergrund. Die Umstellung auf CadQuery folgt; bis dahin bleibt dieser Übergangskern sichtbar und testbar.</p>
-        <button className="primary" disabled={!aiDescription.trim() || cadCodeBusy} onClick={() => void generateCadCode()}>{cadCodeBusy ? 'KI schreibt CAD-Code …' : 'Build123d-CAD-Code mit KI erzeugen'}</button>
-        <label className="field-label">CAD-Code / Python<textarea className="ai-textarea ai-json" rows={14} value={cadCode} onChange={(event) => setCadCode(event.target.value)} placeholder="body = Pos(0, 0, 10) * Box(40, 30, 20)\nresult = body" /></label>
-        <button className="tool ai-action" disabled={!cadCode.trim() || cadCodeBusy} onClick={() => void executeCadCode()}>{cadCodeBusy ? 'Build123d rechnet …' : 'CAD-Code prüfen und 3D-Modell erstellen'}</button>
-        <p className="small-note" role="status">{cadCodeStatus}</p>
-        {cadCodeNotes.length > 0 && <ul>{cadCodeNotes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
-        
+          <label className="field-label ai-chat-prompt">Konstruktionsauftrag
+            <textarea className="ai-textarea" rows={6} value={aiDescription} onChange={(event) => setAiDescription(event.target.value)} placeholder="Beispiel: Konstruiere einen Halter mit 80 mm Breite, 40 mm Höhe und zwei Befestigungsbohrungen mit 6 mm Durchmesser …" />
+          </label>
+          <label className="ai-chat-attachment">
+            <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setReferenceImage(event.target.files?.[0] ?? null)} />
+            <span>＋ Bild oder Zeichnung hinzufügen</span>
+          </label>
+          {referenceImage && <div className="ai-attachment-preview"><span>{referenceImage.name} · {(referenceImage.size / 1024 / 1024).toFixed(2)} MB</span><button type="button" className="tool" onClick={() => setReferenceImage(null)}>Entfernen</button></div>}
+          <button className="primary ai-chat-submit" type="button" disabled={(!aiDescription.trim() && !referenceImage) || stagedCadBusy || imageCadBusy} onClick={() => { if (referenceImage) void generateStagedCadFromImage(); else void generateStagedCad(); }}>
+            {stagedCadBusy || imageCadBusy ? 'CAD-Agent konstruiert …' : 'CAD-Modell erstellen'}
+          </button>
+          <p className="small-note">DeepSeek über WaveSpeed · API-Schlüssel bleibt serverseitig in Supabase.</p>
+          {aiNotice && <p className="small-note" role="status">{aiNotice}</p>}
+          {stagedCadPlan && <div className="cadquery-code-panel">
+            <b>{stagedCadPlan.name}</b>
+            <p className="small-note">{stagedCadPlan.summary || 'Parametrischer Konstruktionsplan'} · Schritt {stagedCadIndex}/{stagedCadPlan.features.length}</p>
+            <ol>{stagedCadPlan.features.map((feature: any, index: number) => <li key={feature.id} style={{opacity:index < stagedCadIndex ? 1 : 0.55}}>{index < stagedCadIndex ? '✓ ' : ''}{feature.name} — {feature.kind} · {feature.dimensions.join(' × ')} mm</li>)}</ol>
+            {stagedCadLog.map((line, index) => <p className="small-note" key={index}>{line}</p>)}
+            <label className="field-label">Modell im Chat ändern
+              <textarea className="ai-textarea" rows={3} value={aiEditInstruction} onChange={(event) => setAiEditInstruction(event.target.value)} placeholder="z. B. Vergrößere das mittige Loch auf 8 mm und lasse alle anderen Maße unverändert." />
+            </label>
+            <button className="tool" type="button" disabled={!aiEditInstruction.trim() || stagedCadBusy} onClick={() => void editExistingCadModel()}>{stagedCadBusy ? 'Modell wird geändert …' : 'Änderung übernehmen'}</button>
+          </div>}
         </div>}
         {activePage === 'assembly' && <div className="tool-page">
         <p className="eyebrow">BAUGRUPPEN-EDITOR</p>
