@@ -59,7 +59,7 @@ export default function App() {
   };
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const nextHoleId = useRef(1);
-  const [activePage, setActivePage] = useState<'cad' | 'templates' | 'ai' | 'assembly' | 'import'>('cad');
+  const [activePage, setActivePage] = useState<'cad' | 'templates' | 'ai' | 'assembly' | 'import'>('ai');
   const [params, setParams] = useState<PrimitiveParameters>(initial);
   const [storageReady, setStorageReady] = useState(false);
   const [storageStatus, setStorageStatus] = useState('Cloud-Speicher wird verbunden …');
@@ -1190,7 +1190,9 @@ ${aiDescription}`;
       <div className="top-actions"><span className="cloud-save-status" role="status">{storageStatus}</span><span className={`status ${status}`}><i />{status === 'ready' ? 'OpenCascade bereit' : status === 'error' ? 'Kernel-Fehler' : 'Initialisierung'}</span></div>
     </header>
     <nav className="workspace-nav" aria-label="Arbeitsbereiche">
-      {([['cad','CAD-Konstruktion','Grundkörper & Bearbeitung'],['templates','Vorlagen','Fertige Konstruktionen'],['ai','KI & Python CAD','WaveSpeed · Python-Code'],['import','Import & Export','Dateien & Formate']] as const).map(([id,label,description]) => <button key={id} type="button" className={`workspace-tab ${activePage === id ? 'active' : ''}`} aria-current={activePage === id ? 'page' : undefined} onClick={() => setActivePage(id)}><strong>{label}</strong><small>{description}</small></button>)}
+      <button type="button" className="workspace-tab active" aria-current="page" disabled>
+        <strong>KI-CAD</strong><small>Dittert-Modus · Parametrische Konstruktion</small>
+      </button>
     </nav>
     <div className="workspace">
       <aside className={`panel ${activePage === 'import' ? 'panel-hidden' : ''}`}>
