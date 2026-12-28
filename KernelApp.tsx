@@ -948,7 +948,7 @@ ${aiDescription}`;
       <div className="top-actions"><span className="cloud-save-status" role="status">{storageStatus}</span><span className={`status ${status}`}><i />{status === 'ready' ? 'OpenCascade bereit' : status === 'error' ? 'Kernel-Fehler' : 'Initialisierung'}</span></div>
     </header>
     <nav className="workspace-nav" aria-label="Arbeitsbereiche">
-      {([['cad','CAD-Konstruktion','Grundkörper & Bearbeitung'],['templates','Vorlagen','Fertige Konstruktionen'],['ai','KI CAD by Dittert','WaveSpeed · KI-Agent · CAD-Code'],['assembly','Baugruppen','Mehrteilige Modelle'],['import','Import & Export','Dateien & Formate']] as const).map(([id,label,description]) => <button key={id} type="button" className={`workspace-tab ${activePage === id ? 'active' : ''}`} aria-current={activePage === id ? 'page' : undefined} onClick={() => setActivePage(id)}><strong>{label}</strong><small>{description}</small></button>)}
+      {([['cad','CAD-Konstruktion','Grundkörper & Bearbeitung'],['templates','Vorlagen','Fertige Konstruktionen'],['ai','KI & Python CAD','WaveSpeed · Python-Code'],['import','Import & Export','Dateien & Formate']] as const).map(([id,label,description]) => <button key={id} type="button" className={`workspace-tab ${activePage === id ? 'active' : ''}`} aria-current={activePage === id ? 'page' : undefined} onClick={() => setActivePage(id)}><strong>{label}</strong><small>{description}</small></button>)}
     </nav>
     <div className="workspace">
       <aside className={`panel ${activePage === 'import' ? 'panel-hidden' : ''}`}>
@@ -1112,7 +1112,7 @@ ${aiDescription}`;
         <button className="tool ai-action" disabled={status !== 'ready' || busy} onClick={() => void buildConstructionTemplate()}>Vorlage als 3D-Modell erstellen</button>
         </div>}
         {activePage === 'ai' && <div className="tool-page">
-        <p className="eyebrow">KI CAD BY DITTERT</p><h2>KI-Konstruktionsagent</h2><p className="small-note">Ein eigener Arbeitsbereich für KI-gestützte Konstruktion: Bild-zu-3D mit WaveSpeed, künftig CAD-Code per KI, automatische Modellprüfung und 3D-Vorschau.</p><div className="section-rule" /><p className="eyebrow">BILD ZU 3D · WAVESPEED</p>
+        <p className="eyebrow">PYTHON CAD WORKSPACE</p><h2>Python-CAD-Arbeitsplatz</h2><p className="small-note">Der Python-CAD-Bereich bleibt auch ohne KI nutzbar. Die bisherige JSON-Figurenoberfläche ist vorerst ausgeblendet und bleibt intern erhalten, bis CadQuery integriert ist.</p><div className="section-rule" /><p className="eyebrow">BILD ZU 3D · WAVESPEED</p>
         <p className="small-note">Lade eine einzelne Hauptansicht hoch. Anycube sendet sie über Supabase sicher an WaveSpeed TRELLIS.2. Testprofil: 1024 px, Textur 2048, 200.000 Flächen. Der Auftrag kann kostenpflichtig sein.</p>
         <div className="field-grid">
           <label className="field-label">Gewünschte Breite (mm)
@@ -1141,18 +1141,17 @@ ${aiDescription}`;
         <button className="primary" disabled={!aiDescription.trim() || aiCadBusy} onClick={() => void generateAiCad()}>{aiCadBusy ? 'KI konstruiert …' : 'KI-CAD-Auftrag erstellen'}</button>
         <button className="tool" disabled={!aiDescription.trim()} onClick={buildFigurePrompt}>Alternativ: Figuren-Prompt kopieren</button>
         {aiNotice && <p className="small-note" role="status">{aiNotice}</p>}
-        <label className="field-label">Erzeugtes parametrisches CAD-Dokument<textarea className="ai-textarea ai-json" rows={10} value={figureJson} onChange={(e) => setFigureJson(e.target.value)} placeholder="Der KI-CAD-Agent trägt hier das geprüfte CAD-Dokument ein …" /></label>
-        <button className="tool ai-action" disabled={!figureJson.trim() || status !== 'ready' || busy} onClick={() => void createFigure()}>{busy ? '3D-Modell wird berechnet …' : 'Geprüften CAD-Auftrag als 3D-Modell aufbauen'}</button>
+        {/* Der bisherige JSON-Figurenworkflow bleibt intern erhalten, ist aber vorerst aus der Oberfläche ausgeblendet. */}
 
         <div className="section-rule" />
-        <p className="eyebrow">BUILD123D · CAD-CODE-ENGINE</p>
-        <p className="small-note">Erzeuge parametrischen Python-CAD-Code und führe ihn im Build123d-Server aus. Der Server akzeptiert bewusst nur einen geprüften CAD-Python-Teilumfang – keine Imports, Dateizugriffe oder beliebigen Systembefehle.</p>
+        <p className="eyebrow">PYTHON CAD · ÜBERGANGSKERN</p>
+        <p className="small-note">Der Python-Code-Editor ist bereits vorhanden. Aktuell rechnet noch Build123d im Hintergrund. Die Umstellung auf CadQuery folgt; bis dahin bleibt dieser Übergangskern sichtbar und testbar.</p>
         <button className="primary" disabled={!aiDescription.trim() || cadCodeBusy} onClick={() => void generateCadCode()}>{cadCodeBusy ? 'KI schreibt CAD-Code …' : 'Build123d-CAD-Code mit KI erzeugen'}</button>
         <label className="field-label">CAD-Code / Python<textarea className="ai-textarea ai-json" rows={14} value={cadCode} onChange={(event) => setCadCode(event.target.value)} placeholder="body = Pos(0, 0, 10) * Box(40, 30, 20)\nresult = body" /></label>
         <button className="tool ai-action" disabled={!cadCode.trim() || cadCodeBusy} onClick={() => void executeCadCode()}>{cadCodeBusy ? 'Build123d rechnet …' : 'CAD-Code prüfen und 3D-Modell erstellen'}</button>
         <p className="small-note" role="status">{cadCodeStatus}</p>
         {cadCodeNotes.length > 0 && <ul>{cadCodeNotes.map((note, index) => <li key={index}>{note}</li>)}</ul>}
-        <p className="small-note">Die strukturierte Figuren-CAD-Stufe bleibt als zusätzlicher Workflow erhalten. Für komplexere technische Formen ist der neue Build123d-Code-Workflow vorgesehen.</p>
+        
         </div>}
         {activePage === 'assembly' && <div className="tool-page">
         <p className="eyebrow">BAUGRUPPEN-EDITOR</p>
@@ -1189,11 +1188,10 @@ ${aiDescription}`;
           </>}
         </div>}
         <button type="button" className="tool add-hole" onClick={addAssemblyPart} disabled={!readAssemblyDocument()}>Bauteil zur Baugruppe hinzufügen</button>
-        <label className="field-label">Figuren-CAD-JSON<textarea className="ai-textarea ai-json" rows={10} value={figureJson} onChange={(e) => setFigureJson(e.target.value)} placeholder='{"schema":"anycube.figure","version":1,"name":"Figur","units":"mm","targetHeight":120,"parts":[...]}' /></label>
-        <button className="primary" disabled={!figureJson.trim() || status !== 'ready' || busy} onClick={() => createFigure()}>{busy ? 'Figur wird berechnet …' : 'Figur als 3D-Modell erstellen'}</button>        <div className="section-rule" /><p className="eyebrow">BUILD123D · ONLINE-TESTSERVER</p>
+        {/* Baugruppen-JSON-Eingabe vorerst ausgeblendet; Daten und Funktionen bleiben erhalten. */}        <div className="section-rule" /><p className="eyebrow">BUILD123D · ONLINE-TESTSERVER</p>
         <p className="small-note">Verbinde den separat gehosteten Python-CAD-Kern. Der Test sendet deine Figuren-Teile an den Server und lädt das Ergebnis als STL/STEP in diese Arbeitsfläche.</p>
         <p className="small-note">Fester Render-Server: anycube-build123d.onrender.com</p>
-        <div className="export-row"><button className="tool" onClick={() => void testBuild123dConnection()}>Verbindung testen</button><button className="tool ai-action" disabled={!figureJson.trim() || busy} onClick={() => void createFigureWithBuild123d()}>{busy ? 'build123d rechnet …' : 'Mit build123d erstellen'}</button></div>
+        <div className="export-row"><button className="tool" onClick={() => void testBuild123dConnection()}>Python-Kern-Verbindung testen</button></div>
         <p className="small-note" role="status">{build123dStatus}</p>
         </div>}
         {activePage === 'cad' && <>
