@@ -751,8 +751,8 @@ export default function App() {
         const response = await fetch(CADQUERY_URL + '/model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: plan.name, units: 'mm', features: built }) });
         const result = await response.json().catch(() => ({})) as any;
         if (!response.ok) throw new Error('Schritt ' + (index + 1) + ' (' + feature.name + '): ' + (result.detail || 'CadQuery HTTP ' + response.status));
-        if (result.valid !== true || typeof result.stl_base64 !== 'string' || typeof result.step_base64 !== 'string') throw new Error('CadQuery hat Schritt ' + (index + 1) + ' nicht als gültige Geometrie bestätigt.');
-        setStl(decode(result.stl_base64)); setStep(decode(result.step_base64)); setThreeMf(null);
+        if (result.valid !== true || typeof result.stl_base64 !== 'string' || typeof result.step_base64 !== 'string' || typeof result.three_mf_base64 !== 'string') throw new Error('CadQuery hat nicht alle Exportdateien (STL/STEP/3MF) geliefert.');
+        setStl(decode(result.stl_base64)); setStep(decode(result.step_base64)); setThreeMf(decode(result.three_mf_base64));
         setBuiltParams(null); setBuiltFigureJson(null);
         if (typeof result.cadquery_code === 'string') setCadQueryCode(result.cadquery_code);
         const line = '✓ Schritt ' + (index + 1) + '/' + plan.features.length + ': ' + feature.name + ' — ' + (feature.stage_note || 'Geometrie geprüft');
