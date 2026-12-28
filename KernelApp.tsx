@@ -108,6 +108,7 @@ export default function App() {
   const [construction, setConstruction] = useState({ length: 80, width: 30, height: 50, thickness: 5, angle: 90, diameter: 24, spacing: 100, gap: 25 });
   const [builtFigureJson, setBuiltFigureJson] = useState<string | null>(null);
   const CADQUERY_URL = 'https://anycube-cadquery.onrender.com';
+  const BUILD123D_URL = 'https://anycube-build123d.onrender.com';
   const [build123dStatus, setBuild123dStatus] = useState('Noch nicht verbunden.');
   const [spardoseDiameter, setSpardoseDiameter] = useState(50);
   const [spardoseHeight, setSpardoseHeight] = useState(90);
