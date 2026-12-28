@@ -127,7 +127,7 @@ def health():
     return {"status": "ok", "engine": "cadquery", "version": "0.3.0",
             "python_code_execution": False, "staged_construction": True,
             "features": ["box", "cylinder", "sphere", "cone", "torus", "extruded_profile"],
-            "operations": ["separate", "union", "cut", "intersect"]}
+            "operations": ["separate", "add", "union", "cut", "intersect"]}
 
 @app.post("/model")
 def create_model(request: ModelRequest):
@@ -150,6 +150,8 @@ def create_model(request: ModelRequest):
                 parts[0] = parts[0].union(shape)
             if not parts or not all(p.val().isValid() for p in parts):
                 raise ValueError(f"Ungültige Geometrie nach Schritt {index}: {feature.name}")
+            if any(not p.val().Solids() for p in parts):
+                raise ValueError(f"Schritt {index} ({feature.name}) erzeugt keinen geschlossenen Volumenkörper. Prüfe Maße und Boolesche Operation.")
             steps.append({"index": index, "id": feature.id, "name": feature.name,
                           "kind": feature.kind, "operation": feature.operation,
                           "note": feature.stage_note or f"{feature.name} berechnet und geprüft.",

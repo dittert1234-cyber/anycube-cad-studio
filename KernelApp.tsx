@@ -7,6 +7,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import { KernelClient } from './kernelClient';
+import { installAnycubeBridge, mergePrimitiveParameters } from './aiBridge';
+import { validateCadPlan } from './cadAgent';
 import type { BooleanDefinition, CadEdgeData, CadFaceMesh, CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters, ThreadSize } from './kernelTypes';
 import { validateFigureCadDocument, type FigureCadDocument, type FigurePart } from './figureTypes';
 import { detectImportFormat, SUPPORTED_IMPORT_ACCEPT, IMPORT_FORMATS } from './importManager';
@@ -171,6 +173,32 @@ export default function App() {
     return () => { c.dispose(); client.current = null; };
   }, []);
 
+  useEffect(() => {
+    const bridge = {
+      version: '1.0' as const,
+      getStatus: () => ({ ready: status === 'ready', busy, kernel: status, parameters: structuredClone(params), modelBuilt: stl !== null }),
+      createPrimitive: async (input?: Record<string, unknown>) => {
+        if (!client.current || status !== 'ready') return { ok: false, message: 'OpenCascade ist noch nicht bereit.' };
+        if (busy) return { ok: false, message: 'Der CAD-Kern bearbeitet bereits einen Auftrag.' };
+        setBusy(true); setOperationError(null); setMessage('KI-Schnittstelle: CAD-Modell wird berechnet …');
+        try {
+          const next = input ? mergePrimitiveParameters(params, input) : structuredClone(params);
+          const result = await client.current.createPrimitive(next);
+          if (result.type !== 'primitive-result') throw new Error(result.message);
+          setParams(next); setStl(result.stl); setCadFaces(result.faces ?? []); setCadEdges(result.edges ?? []);
+          setSelectedCadFace(null); setSelectedCadEdge(null); setStep(result.step); setThreeMf(result.threeMf);
+          setBuiltParams(structuredClone(next)); setBuiltFigureJson(null); setActivePage('cad');
+          setMessage('KI-Schnittstelle: ' + result.message);
+          return { ok: true, message: result.message };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          setOperationError(message); setMessage(message); return { ok: false, message };
+        } finally { setBusy(false); }
+      },
+      getScreenshot: () => { const canvas = viewportRef.current?.querySelector('canvas'); return canvas ? canvas.toDataURL('image/png') : null; },
+    };
+    return installAnycubeBridge(bridge);
+  }, [status, busy, params, stl]);
   useEffect(() => {
     const host = viewportRef.current;
     if (!host) return;
@@ -692,6 +720,7 @@ export default function App() {
   const [stagedCadPlan, setStagedCadPlan] = useState<any>(null);
   const [stagedCadLog, setStagedCadLog] = useState<string[]>([]);
   const [stagedCadIndex, setStagedCadIndex] = useState(0);
+  const [aiEditInstruction, setAiEditInstruction] = useState('');
 
 
 
@@ -741,7 +770,7 @@ export default function App() {
     if (referenceImage.size > 7 * 1024 * 1024) { setAiNotice('Bitte ein Bild unter 7 MB verwenden.'); return; }
     if (!['image/png','image/jpeg','image/webp'].includes(referenceImage.type)) { setAiNotice('Bitte PNG, JPG oder WEBP auswählen.'); return; }
     setImageCadBusy(true); setStagedCadBusy(true); setStagedCadIndex(0); setStagedCadLog([]); setStagedCadPlan(null); setCadQueryCode('');
-    setCadQueryStatus('WaveSpeed analysiert das Referenzbild und leitet eine parametrische Konstruktion ab …');
+    let lastFailure = '';
     try {
       const image = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
@@ -749,29 +778,55 @@ export default function App() {
         reader.onerror = () => reject(new Error('Bild konnte nicht gelesen werden.'));
         reader.readAsDataURL(referenceImage);
       });
-      const generated = await waveSpeedRequest({ action: 'generate-cad-plan-image', image, description: aiDescription.trim() }) as any;
-      const plan = generated?.plan;
-      if (!plan || !Array.isArray(plan.features) || !plan.features.length) throw new Error('Die Bild-KI hat keinen gültigen Konstruktionsplan geliefert.');
-      setStagedCadPlan(plan);
-      setAiNotice('Bildanalyse abgeschlossen. ' + plan.features.length + ' parametrische Konstruktionsschritte werden berechnet.');
       const decode = (encoded: string) => { const binary = atob(encoded); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i); return bytes.buffer; };
-      const built: any[] = []; const log: string[] = [];
-      for (let index = 0; index < plan.features.length; index += 1) {
-        const feature = plan.features[index]; built.push(feature); setStagedCadIndex(index + 1);
-        setCadQueryStatus('CadQuery berechnet Bild-Konstruktionsschritt ' + (index + 1) + '/' + plan.features.length + ': ' + feature.name + ' …');
-        const response = await fetch(CADQUERY_URL + '/model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: plan.name, units: 'mm', features: built }) });
-        const result = await response.json().catch(() => ({})) as any;
-        if (!response.ok) throw new Error('Schritt ' + (index + 1) + ' (' + feature.name + '): ' + (result.detail || 'CadQuery HTTP ' + response.status));
-        if (result.valid !== true || typeof result.stl_base64 !== 'string' || typeof result.step_base64 !== 'string' || typeof result.three_mf_base64 !== 'string') throw new Error('CadQuery hat keine vollständigen STL-/STEP-/3MF-Daten geliefert.');
-        setStl(decode(result.stl_base64)); setStep(decode(result.step_base64)); setThreeMf(decode(result.three_mf_base64));
-        setBuiltParams(null); setBuiltFigureJson(null);
-        if (typeof result.cadquery_code === 'string') setCadQueryCode(result.cadquery_code);
-        const line = '✓ Bildschritt ' + (index + 1) + '/' + plan.features.length + ': ' + feature.name + ' — ' + (feature.stage_note || 'Geometrie geprüft');
-        log.push(line); setStagedCadLog([...log]); setCadQueryModelInfo(plan.name + ' · ' + (index + 1) + '/' + plan.features.length + ' Bild-CAD-Schritte · CadQuery');
+      const maxAttempts = 2;
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        setStagedCadIndex(0); setStagedCadLog([]);
+        setCadQueryStatus(attempt === 1
+          ? 'WaveSpeed analysiert das Referenzbild und leitet eine parametrische Konstruktion ab …'
+          : 'WaveSpeed korrigiert den Bild-CAD-Plan anhand des CadQuery-Fehlers (Versuch 2/2) …');
+        const repairContext = lastFailure
+          ? '\n\nAUTOMATISCHE KORREKTUR: Der vorherige Bild-CAD-Plan konnte nicht gebaut werden. Fehler: ' + lastFailure + '. Erzeuge einen neuen vollständigen parametrischen Plan. Prüfe Maße, Positionen, Überschneidungen und Boolesche Operationsreihenfolge. Gib nur den Plan zurück.'
+          : '';
+        const generated = await waveSpeedRequest({
+          action: 'generate-cad-plan-image',
+          image,
+          description: aiDescription.trim() + repairContext,
+        }) as any;
+        const validation = validateCadPlan(generated?.plan);
+        if (!validation.valid) {
+          lastFailure = 'Bild-CAD-Plan abgelehnt: ' + validation.errors.join(' ');
+          if (attempt < maxAttempts) continue;
+          throw new Error(lastFailure);
+        }
+        const plan = validation.plan;
+        setStagedCadPlan(plan);
+        setAiNotice('Bildanalyse abgeschlossen. ' + plan.features.length + ' parametrische Konstruktionsschritte werden berechnet.');
+        const built: any[] = []; const log: string[] = [];
+        try {
+          for (let index = 0; index < plan.features.length; index += 1) {
+            const feature = plan.features[index]; built.push(feature); setStagedCadIndex(index + 1);
+            setCadQueryStatus('CadQuery berechnet Bild-Konstruktionsschritt ' + (index + 1) + '/' + plan.features.length + ': ' + feature.name + ' …');
+            const response = await fetch(CADQUERY_URL + '/model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: plan.name, units: 'mm', features: built }) });
+            const result = await response.json().catch(() => ({})) as any;
+            if (!response.ok) throw new Error('Schritt ' + (index + 1) + ' (' + feature.name + '): ' + (result.detail || 'CadQuery HTTP ' + response.status));
+            if (result.valid !== true || typeof result.stl_base64 !== 'string' || typeof result.step_base64 !== 'string' || typeof result.three_mf_base64 !== 'string') throw new Error('CadQuery hat keine vollständigen STL-/STEP-/3MF-Daten geliefert.');
+            setStl(decode(result.stl_base64)); setStep(decode(result.step_base64)); setThreeMf(decode(result.three_mf_base64));
+            setBuiltParams(null); setBuiltFigureJson(null);
+            if (typeof result.cadquery_code === 'string') setCadQueryCode(result.cadquery_code);
+            const line = '✓ Bildschritt ' + (index + 1) + '/' + plan.features.length + ': ' + feature.name + ' — ' + (feature.stage_note || 'Geometrie geprüft');
+            log.push(line); setStagedCadLog([...log]); setCadQueryModelInfo(plan.name + ' · ' + (index + 1) + '/' + plan.features.length + ' Bild-CAD-Schritte · CadQuery');
+          }
+          setCadQueryStatus('Bildkonstruktion abgeschlossen: ' + plan.features.length + ' Schritte berechnet. Bitte Details und Druckbarkeit prüfen.');
+          setMessage('Das Bild wurde in parametrische CAD-Features übersetzt und stufenweise berechnet.');
+          setAiNotice('Bild-CAD-Modell erstellt. Maße und Konturen müssen mit der Vorlage verglichen werden.');
+          return;
+        } catch (error) {
+          lastFailure = error instanceof Error ? error.message : String(error);
+          setStagedCadLog((current) => [...current, '✕ Bild-CAD-Versuch ' + attempt + ' fehlgeschlagen: ' + lastFailure]);
+          if (attempt === maxAttempts) throw new Error('Bild-CAD nach ' + maxAttempts + ' Versuchen fehlgeschlagen. Letzter Fehler: ' + lastFailure);
+        }
       }
-      setCadQueryStatus('Bildkonstruktion abgeschlossen: ' + plan.features.length + ' Schritte berechnet. Bitte Details und Druckbarkeit prüfen.');
-      setMessage('Das Bild wurde in parametrische CAD-Features übersetzt und stufenweise berechnet.');
-      setAiNotice('Bild-CAD-Modell erstellt. Maße und Konturen müssen mit der Vorlage verglichen werden.');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Bild-CAD-Erstellung fehlgeschlagen.';
       setCadQueryStatus(message); setAiNotice(message);
@@ -780,39 +835,130 @@ export default function App() {
 
   const generateStagedCad = async () => {
     if (!aiDescription.trim() || stagedCadBusy || cadQueryBusy) return;
+    const maxAttempts = 3;
+    let lastFailure = '';
     setStagedCadBusy(true); setStagedCadIndex(0); setStagedCadLog([]); setStagedCadPlan(null); setCadQueryCode('');
-    setCadQueryStatus('WaveSpeed plant die Konstruktion von unten nach oben …');
     try {
-      const generated = await waveSpeedRequest({ action: 'generate-cad-plan', description: aiDescription.trim() }) as any;
-      const plan = generated?.plan;
-      if (!plan || !Array.isArray(plan.features) || !plan.features.length) throw new Error('Die KI hat keinen gültigen Konstruktionsplan geliefert.');
-      setStagedCadPlan(plan);
-      setAiNotice('Konstruktionsplan erstellt: ' + plan.features.length + ' Schritte. CadQuery baut jetzt jede Stufe einzeln auf.');
-      const decode = (encoded: string) => { const binary = atob(encoded); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i); return bytes.buffer; };
-      const built: any[] = []; const log: string[] = [];
-      for (let index = 0; index < plan.features.length; index += 1) {
-        const feature = plan.features[index]; built.push(feature); setStagedCadIndex(index + 1);
-        setCadQueryStatus('CadQuery berechnet Schritt ' + (index + 1) + ' von ' + plan.features.length + ': ' + feature.name + ' …');
-        const response = await fetch(CADQUERY_URL + '/model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: plan.name, units: 'mm', features: built }) });
-        const result = await response.json().catch(() => ({})) as any;
-        if (!response.ok) throw new Error('Schritt ' + (index + 1) + ' (' + feature.name + '): ' + (result.detail || 'CadQuery HTTP ' + response.status));
-        if (result.valid !== true || typeof result.stl_base64 !== 'string' || typeof result.step_base64 !== 'string' || typeof result.three_mf_base64 !== 'string') throw new Error('CadQuery hat nicht alle Exportdateien (STL/STEP/3MF) geliefert.');
-        setStl(decode(result.stl_base64)); setStep(decode(result.step_base64)); setThreeMf(decode(result.three_mf_base64));
-        setBuiltParams(null); setBuiltFigureJson(null);
-        if (typeof result.cadquery_code === 'string') setCadQueryCode(result.cadquery_code);
-        const line = '✓ Schritt ' + (index + 1) + '/' + plan.features.length + ': ' + feature.name + ' — ' + (feature.stage_note || 'Geometrie geprüft');
-        log.push(line); setStagedCadLog([...log]);
-        setCadQueryModelInfo(plan.name + ' · ' + (index + 1) + '/' + plan.features.length + ' Konstruktionsschritte · CadQuery');
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        setStagedCadIndex(0); setStagedCadLog([]);
+        setCadQueryStatus(attempt === 1
+          ? 'KI plant die Konstruktion …'
+          : 'KI überarbeitet den fehlgeschlagenen Konstruktionsplan (Versuch ' + attempt + '/' + maxAttempts + ') …');
+        const repairContext = lastFailure
+          ? '\n\nAUTOMATISCHE KORREKTUR: Der vorherige CAD-Plan ist fehlgeschlagen. Erzeuge einen vollständig korrigierten Plan. Fehler: ' + lastFailure + '. Prüfe besonders Überschneidungen, Maße, Positionen, Operationsreihenfolge und gültige Geometrie. Gib nur einen neuen vollständigen Plan zurück.'
+          : '';
+        const generated = await waveSpeedRequest({
+          action: 'generate-cad-plan',
+          description: aiDescription.trim() + repairContext,
+        }) as any;
+        const validation = validateCadPlan(generated?.plan);
+        if (!validation.valid) {
+          lastFailure = 'KI-Plan abgelehnt: ' + validation.errors.join(' ');
+          if (attempt < maxAttempts) continue;
+          throw new Error(lastFailure);
+        }
+        const plan = validation.plan;
+        setStagedCadPlan(plan);
+        const decode = (encoded: string) => {
+          const binary = atob(encoded); const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+          return bytes.buffer;
+        };
+        const built: any[] = []; const log: string[] = [];
+        try {
+          for (let index = 0; index < plan.features.length; index += 1) {
+            const feature = plan.features[index];
+            built.push(feature); setStagedCadIndex(index + 1);
+            setCadQueryStatus('CadQuery prüft Schritt ' + (index + 1) + '/' + plan.features.length + ': ' + feature.name + ' …');
+            const response = await fetch(CADQUERY_URL + '/model', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: plan.name || 'Anycube CAD Modell', units: 'mm', features: built }),
+            });
+            const result = await response.json().catch(() => ({})) as any;
+            if (!response.ok) throw new Error('Schritt ' + (index + 1) + ' (' + feature.name + '): ' + (result.detail || 'CadQuery HTTP ' + response.status));
+            if (result.valid !== true || typeof result.stl_base64 !== 'string'
+              || typeof result.step_base64 !== 'string' || typeof result.three_mf_base64 !== 'string') {
+              throw new Error('CadQuery hat in Schritt ' + (index + 1) + ' keine vollständigen, geprüften Exportdaten geliefert.');
+            }
+            setStl(decode(result.stl_base64)); setStep(decode(result.step_base64)); setThreeMf(decode(result.three_mf_base64));
+            setBuiltParams(null); setBuiltFigureJson(null);
+            if (typeof result.cadquery_code === 'string') setCadQueryCode(result.cadquery_code);
+            const line = '✓ Schritt ' + (index + 1) + '/' + plan.features.length + ': ' + feature.name + ' — ' + (feature.stage_note || 'CadQuery-Geometrie gültig');
+            log.push(line); setStagedCadLog([...log]);
+            setCadQueryModelInfo((plan.name || 'Anycube CAD Modell') + ' · ' + (index + 1) + '/' + plan.features.length + ' Konstruktionsschritte · CadQuery');
+          }
+          setCadQueryStatus('Fertig: ' + plan.features.length + ' CAD-Schritte berechnet und auf gültige Geometrie geprüft.');
+          setMessage('Anycube hat den CAD-Plan aufgebaut und jeden Zwischenstand durch CadQuery prüfen lassen.');
+          setAiNotice('Konstruktion abgeschlossen. Bitte die 3D-Vorschau kontrollieren; STL, STEP und 3MF sind bereit.');
+          return;
+        } catch (error) {
+          lastFailure = error instanceof Error ? error.message : String(error);
+          setStagedCadLog((current) => [...current, '✕ Versuch ' + attempt + ' fehlgeschlagen: ' + lastFailure]);
+          if (attempt === maxAttempts) throw new Error('Nach ' + maxAttempts + ' Versuchen kein gültiges Modell. Letzter Fehler: ' + lastFailure);
+        }
       }
-      setCadQueryStatus('Fertig: ' + plan.features.length + ' echte CadQuery-Bauschritte berechnet. STL und STEP sind bereit.');
-      setMessage('CadQuery hat die Konstruktion stufenweise aufgebaut und jeden Zwischenstand geprüft.');
-      setAiNotice('Konstruktion abgeschlossen. Du kannst den generierten CadQuery-Code prüfen und STL/STEP exportieren.');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Schrittweise CAD-Konstruktion fehlgeschlagen.';
       setCadQueryStatus(message); setAiNotice(message);
     } finally { setStagedCadBusy(false); }
   };
 
+  const editExistingCadModel = async () => {
+    if (!stagedCadPlan || !aiEditInstruction.trim() || stagedCadBusy || cadQueryBusy) return;
+    setStagedCadBusy(true); setStagedCadIndex(0); setStagedCadLog([]);
+    let lastFailure = '';
+    try {
+      const maxAttempts = 2;
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        try {
+          setCadQueryStatus(attempt === 1 ? 'KI analysiert das bestehende parametrische Modell und plant nur die gewünschte Änderung …' : 'KI korrigiert den Änderungsplan anhand des CadQuery-Fehlers …');
+          const context = [
+            'Du bearbeitest ein EXISTIERENDES parametrisches CadQuery-Modell. Ändere es gezielt entsprechend der Änderungsanweisung und erhalte alle nicht betroffenen Bauteile, Maße und Positionen.',
+            'Gib ausschließlich ein vollständiges JSON-Objekt mit name und features im bekannten Anycube-CAD-Planformat zurück. Keine Erklärung und kein Markdown.',
+            'BESTEHENDER PLAN: ' + JSON.stringify(stagedCadPlan),
+            'ÄNDERUNGSANWEISUNG: ' + aiEditInstruction.trim(),
+            lastFailure ? 'LETZTER FEHLER: ' + lastFailure + '. Korrigiere den Plan, ohne die gewünschte Änderung zu verlieren.' : '',
+            'Maße in mm. Erlaubte Formen: box, cylinder, sphere, cone, torus, extruded_profile. Operationen: separate, add, union, cut, intersect.'
+          ].filter(Boolean).join('\n\n');
+          const generated = await waveSpeedRequest({ action: 'generate-cad-plan', description: context }) as any;
+          const validation = validateCadPlan(generated?.plan);
+          if (!validation.valid) throw new Error('Änderungsplan abgelehnt: ' + validation.errors.join(' '));
+          const plan = validation.plan;
+          let finalResult: any = null;
+          const built: any[] = [];
+          for (let index = 0; index < plan.features.length; index += 1) {
+            const feature = plan.features[index]; built.push(feature); setStagedCadIndex(index + 1);
+            setCadQueryStatus('CadQuery prüft geändertes Modell: Schritt ' + (index + 1) + '/' + plan.features.length + ' – ' + feature.name + ' …');
+            const response = await fetch(CADQUERY_URL + '/model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: plan.name, units: 'mm', features: built }) });
+            const result = await response.json().catch(() => ({})) as any;
+            if (!response.ok) throw new Error('Schritt ' + (index + 1) + ' (' + feature.name + '): ' + (result.detail || 'CadQuery HTTP ' + response.status));
+            if (result.valid !== true || typeof result.stl_base64 !== 'string' || typeof result.step_base64 !== 'string' || typeof result.three_mf_base64 !== 'string') throw new Error('CadQuery lieferte keine vollständigen Exportdaten.');
+            finalResult = result;
+          }
+          if (!finalResult) throw new Error('Der Änderungsplan enthält keine berechenbaren Features.');
+          const decode = (encoded: string) => { const binary = atob(encoded); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i); return bytes.buffer; };
+          setStagedCadPlan(plan);
+          setStl(decode(finalResult.stl_base64)); setStep(decode(finalResult.step_base64)); setThreeMf(decode(finalResult.three_mf_base64));
+          setCadQueryCode(typeof finalResult.cadquery_code === 'string' ? finalResult.cadquery_code : '');
+          setBuiltParams(null); setBuiltFigureJson(null);
+          setCadQueryModelInfo(plan.name + ' · ' + plan.features.length + ' Features · bearbeitet mit CadQuery');
+          setCadQueryStatus('Änderung übernommen. Das vollständige Modell wurde neu berechnet und geprüft.');
+          setAiNotice('Bestehendes Modell gezielt geändert. Exportdateien wurden aktualisiert.');
+          setMessage('Parametrisches Modell geändert und neu berechnet.');
+          setAiEditInstruction('');
+          setStagedCadLog(['✓ Geändertes Modell mit ' + plan.features.length + ' Features erfolgreich geprüft.']);
+          return;
+        } catch (error) {
+          lastFailure = error instanceof Error ? error.message : String(error);
+          setStagedCadLog((current) => [...current, '✕ Änderungsversuch ' + attempt + ' fehlgeschlagen: ' + lastFailure]);
+          if (attempt === maxAttempts) throw new Error('Modelländerung nach ' + maxAttempts + ' Versuchen fehlgeschlagen. Letzter Fehler: ' + lastFailure);
+        }
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Modelländerung fehlgeschlagen.';
+      setCadQueryStatus(message); setAiNotice(message);
+    } finally { setStagedCadBusy(false); }
+  };
   const generateAiCad = async () => {
     if (!aiDescription.trim() || aiCadBusy) return;
     setAiCadBusy(true);
@@ -1239,8 +1385,14 @@ ${aiDescription}`;
         <p className="small-note">Modell: DeepSeek V4 Flash über WaveSpeed · API-Schlüssel bleibt sicher in Supabase.</p>
 
         <button className="tool" type="button" onClick={() => setAiDescription('Erstelle eine druckbare, freundliche kleine Roboter-Figur, etwa 100 mm hoch, auf einer stabilen runden Standplatte. Aufbau von unten nach oben: runde flache Grundplatte, zwei getrennte breite Füße, zwei kurze Beine, ein kompakter rechteckiger Körper mit leicht abgerundeter Anmutung durch einfache Grundkörper, zwei seitliche Arme, ein kugelförmiger Kopf, zwei kleine Augen und eine kurze Antenne. Nutze passende CadQuery-Grundkörper und sinnvolle Positionen. Gliedmaßen dürfen separate Körper sein; verbundene Teile sollen vereinigt werden. Maße so wählen, dass nichts schwebt und die Figur gut 3D-druckbar ist. Baue in 8 bis 14 klaren Schritten von unten nach oben.')}>Beispiel-Figur laden: kleiner Roboter</button>
-        <button className="primary" disabled={!aiDescription.trim() || stagedCadBusy} onClick={() => void generateStagedCad()}>{stagedCadBusy ? 'KI baut CAD Schritt für Schritt …' : 'SOMA-Modus: Konstruktion von unten nach oben'}</button>
+        <button className="primary" disabled={!aiDescription.trim() || stagedCadBusy} onClick={() => void generateStagedCad()}>{stagedCadBusy ? 'KI baut CAD Schritt für Schritt …' : 'Dittert-Modus: Konstruktion von unten nach oben'}</button>
         <p className="small-note">Die KI erstellt aus Text oder Referenzbild einen geordneten parametrischen Bauplan. CadQuery berechnet nach jedem Bauteil den Zwischenstand. Bildkonturen können als extrudierte 2D-Profile übernommen werden; komplexe Gitter und Schrift benötigen weitere CAD-Features.</p>
+        {stagedCadPlan && <div className="cadquery-code-panel">
+          <b>Bestehendes Modell gezielt ändern</b>
+          <p className="small-note">Anycube übergibt den aktuellen parametrischen Bauplan an die KI. Nicht betroffene Features sollen erhalten bleiben; CadQuery prüft danach das vollständige Modell.</p>
+          <label className="field-label">Gewünschte Änderung<textarea className="ai-textarea" rows={3} value={aiEditInstruction} onChange={(event) => setAiEditInstruction(event.target.value)} placeholder="z. B. Vergrößere das mittige Loch auf 8 mm und lasse alle anderen Maße unverändert." /></label>
+          <button className="primary" type="button" disabled={!aiEditInstruction.trim() || stagedCadBusy} onClick={() => void editExistingCadModel()}>{stagedCadBusy ? "Modell wird geändert …" : "Bestehendes Modell ändern"}</button>
+        </div>}
         {stagedCadPlan && <div className="cadquery-code-panel"><b>{stagedCadPlan.name}</b><p className="small-note">{stagedCadPlan.summary || 'Parametrischer Konstruktionsplan'} · Schritt {stagedCadIndex}/{stagedCadPlan.features.length}</p><ol>{stagedCadPlan.features.map((feature: any, index: number) => <li key={feature.id} style={{opacity:index < stagedCadIndex ? 1 : 0.55}}>{index < stagedCadIndex ? '✓ ' : ''}{feature.name} — {feature.kind} · {feature.dimensions.join(' × ')} mm</li>)}</ol>{stagedCadLog.map((line, index) => <p className="small-note" key={index}>{line}</p>)}</div>}
 \n        <button className="primary" disabled={!aiDescription.trim() || aiCadBusy} onClick={() => void generateAiCad()}>{aiCadBusy ? 'KI konstruiert …' : 'KI-CAD-Auftrag erstellen'}</button>
         <button className="tool" disabled={!aiDescription.trim()} onClick={buildFigurePrompt}>Alternativ: Figuren-Prompt kopieren</button>
