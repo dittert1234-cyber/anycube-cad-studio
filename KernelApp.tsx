@@ -107,17 +107,8 @@ export default function App() {
   const [constructionType, setConstructionType] = useState<'angle' | 'knob' | 'grip' | 'clamp' | 'towel'>('angle');
   const [construction, setConstruction] = useState({ length: 80, width: 30, height: 50, thickness: 5, angle: 90, diameter: 24, spacing: 100, gap: 25 });
   const [builtFigureJson, setBuiltFigureJson] = useState<string | null>(null);
-  const BUILD123D_URL = 'https://anycube-build123d.onrender.com';
   const CADQUERY_URL = 'https://anycube-cadquery.onrender.com';
   const [build123dStatus, setBuild123dStatus] = useState('Noch nicht verbunden.');
-  const [waveSpeedFile, setWaveSpeedFile] = useState<File | null>(null);
-  const [waveSpeedTargetWidth, setWaveSpeedTargetWidth] = useState(60);
-  const [waveSpeedTargetLength, setWaveSpeedTargetLength] = useState(60);
-  const [waveSpeedTargetHeight, setWaveSpeedTargetHeight] = useState(100);
-  const [waveSpeedBusy, setWaveSpeedBusy] = useState(false);
-  const [waveSpeedId, setWaveSpeedId] = useState('');
-  const [waveSpeedStatus, setWaveSpeedStatus] = useState('Noch kein Bild-zu-3D-Auftrag gestartet.');
-  const [waveSpeedDetails, setWaveSpeedDetails] = useState('');
   const [spardoseDiameter, setSpardoseDiameter] = useState(50);
   const [spardoseHeight, setSpardoseHeight] = useState(90);
   const [spardoseWall, setSpardoseWall] = useState(2.4);
@@ -431,80 +422,6 @@ export default function App() {
     return data as { id?: string; prediction_id?: string; status?: string; error?: string; data?: { id?: string; prediction_id?: string; status?: string } };
   };
 
-  const startWaveSpeed = async () => {
-    if (!waveSpeedFile || waveSpeedBusy) return;
-    if (waveSpeedFile.size > 8 * 1024 * 1024) {
-      setWaveSpeedStatus('Bild zu groß. Bitte ein Bild unter 8 MB verwenden.');
-      return;
-    }
-    setWaveSpeedBusy(true); setWaveSpeedStatus('Bild wird übertragen und 3D-Auftrag gestartet …'); setWaveSpeedDetails('');
-    try {
-      const image = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Bild konnte nicht gelesen werden.'));
-        reader.onerror = () => reject(new Error('Bild konnte nicht gelesen werden.'));
-        reader.readAsDataURL(waveSpeedFile);
-      });
-      const data = await waveSpeedRequest({ action: 'submit', image, resolution: '1024', texture_size: 2048, target_face_count: 200000, remove_background: true });
-      const id = data.id || data.data?.id || data.prediction_id || data.data?.prediction_id || '';
-      setWaveSpeedId(typeof id === 'string' ? id : '');
-      setWaveSpeedDetails(JSON.stringify(data, null, 2));
-      setWaveSpeedStatus(id ? 'Auftrag wurde angenommen. Die KI erstellt jetzt das 3D-Modell.' : 'Antwort erhalten. Bitte die Rückgabe prüfen; es wurde keine Auftrags-ID erkannt.');
-    } catch (error) {
-      setWaveSpeedStatus(error instanceof Error ? error.message : 'WaveSpeed-Aufruf fehlgeschlagen.');
-    } finally { setWaveSpeedBusy(false); }
-  };
-
-  const checkWaveSpeedResult = async () => {
-    if (!waveSpeedId || waveSpeedBusy) return;
-    setWaveSpeedBusy(true); setWaveSpeedStatus('WaveSpeed-Auftrag wird geprüft …');
-    try {
-      // Poll until the prediction is complete, failed, or reaches the 15-minute safety limit.
-      const started = Date.now();
-      let result: any = null;
-      while (Date.now() - started < 15 * 60 * 1000) {
-        result = await waveSpeedRequest({ action: 'result', id: waveSpeedId }) as any;
-        setWaveSpeedDetails(JSON.stringify(result, null, 2));
-        const payload = result?.data ?? result;
-        const state = String(payload?.status ?? result?.status ?? '').toLowerCase();
-        if (['completed', 'succeeded', 'success', 'done'].includes(state)) break;
-        if (['failed', 'error', 'cancelled', 'canceled'].includes(state)) {
-          throw new Error(payload?.error || result?.error || `WaveSpeed-Auftrag fehlgeschlagen: ${state}`);
-        }
-        setWaveSpeedStatus(`3D-Modell wird erstellt (Status: ${state || 'in Bearbeitung'}). Nächste Prüfung in 5 Sekunden …`);
-        await new Promise((resolve) => window.setTimeout(resolve, 5000));
-      }
-      if (!result || Date.now() - started >= 15 * 60 * 1000) {
-        setWaveSpeedStatus('Die Erstellung dauert länger. Du kannst die Statusprüfung erneut starten.');
-        return;
-      }
-      const payload = result?.data ?? result;
-      const urls: string[] = [];
-      const collect = (value: unknown, key = '') => {
-        if (typeof value === 'string' && /^https:\/\//i.test(value) && /(output|url|glb|model|file)/i.test(key)) urls.push(value);
-        else if (Array.isArray(value)) value.forEach((item) => collect(item, key));
-        else if (value && typeof value === 'object') Object.entries(value as Record<string, unknown>).forEach(([childKey, child]) => collect(child, childKey));
-      };
-      collect(payload);
-      const modelUrl = urls.find((url) => /\.glb(?:\?|$)/i.test(url)) ?? urls[0];
-      if (!modelUrl) throw new Error('WaveSpeed meldet Fertigstellung, liefert aber keine erkennbare Modelldatei. Technische Antwort bitte prüfen.');
-      setWaveSpeedStatus('Modell fertig. Datei wird heruntergeladen und in Anycube geöffnet …');
-      const response = await fetch(modelUrl);
-      if (!response.ok) throw new Error(`Modelldatei konnte nicht geladen werden (HTTP ${response.status}).`);
-      const blob = await response.blob();
-      const file = new File([blob], `anycube-wavespeed-${waveSpeedId}.glb`, { type: 'model/gltf-binary' });
-      const localUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = localUrl; anchor.download = file.name; anchor.style.display = 'none';
-      document.body.appendChild(anchor); anchor.click(); anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(localUrl), 60000);
-      await importFile(file, { width: waveSpeedTargetWidth, length: waveSpeedTargetLength, height: waveSpeedTargetHeight });
-      setWaveSpeedStatus(`Fertig: Modell importiert und auf ${waveSpeedTargetWidth} × ${waveSpeedTargetLength} × ${waveSpeedTargetHeight} mm (Breite × Länge × Höhe) skaliert. Für den 3D-Druck bitte anschließend Geometrie prüfen und als STL/3MF exportieren.`);
-    } catch (error) {
-      setWaveSpeedStatus(error instanceof Error ? error.message : 'Abfrage oder Download fehlgeschlagen.');
-    } finally { setWaveSpeedBusy(false); }
-  };
-
   const update = useCallback(<K extends keyof PrimitiveParameters,>(key: K, value: PrimitiveParameters[K]) => {
     setParams((current) => ({ ...current, [key]: value }));
   }, []);
@@ -706,14 +623,7 @@ export default function App() {
   const [referenceImage, setReferenceImage] = useState<File | null>(null);
   const [imageCadBusy, setImageCadBusy] = useState(false);
   const [aiNotice, setAiNotice] = useState('');
-  const [aiCadBusy, setAiCadBusy] = useState(false);
-  const [cadCode, setCadCode] = useState('');
-  const [cadCodeName, setCadCodeName] = useState('Anycube CAD Modell');
-  const [cadCodeBusy, setCadCodeBusy] = useState(false);
-  const [cadCodeStatus, setCadCodeStatus] = useState('Noch kein CAD-Code erzeugt.');
-  const [cadCodeNotes, setCadCodeNotes] = useState<string[]>([]);
   const [cadQueryStatus, setCadQueryStatus] = useState('CadQuery noch nicht getestet.');
-  const [cadQueryBusy, setCadQueryBusy] = useState(false);
   const [cadQueryCode, setCadQueryCode] = useState('');
   const [cadQueryModelInfo, setCadQueryModelInfo] = useState('');
   const [stagedCadBusy, setStagedCadBusy] = useState(false);
@@ -721,47 +631,6 @@ export default function App() {
   const [stagedCadLog, setStagedCadLog] = useState<string[]>([]);
   const [stagedCadIndex, setStagedCadIndex] = useState(0);
   const [aiEditInstruction, setAiEditInstruction] = useState('');
-
-
-
-  const buildCurrentPrimitiveWithCadQuery = async () => {
-    if (cadQueryBusy) return;
-    if (params.kind === 'extrusion') {
-      setCadQueryStatus('CadQuery unterstützt in diesem ersten Verbindungsschritt noch keine Skizzen-Extrusion. Bitte Quader, Zylinder oder Kugel auswählen.');
-      return;
-    }
-    setCadQueryBusy(true);
-    setCadQueryStatus('CadQuery berechnet das aktuelle Grundmodell …');
-    try {
-      const dimensions: [number, number, number] = params.kind === 'sphere'
-        ? [params.diameter, params.diameter, params.diameter]
-        : params.kind === 'cylinder'
-          ? [params.diameter, params.diameter, params.height]
-          : [params.width, params.depth, params.height];
-      const [a, b, h] = dimensions;
-      const script = params.kind === 'box'
-        ? `import cadquery as cq\\n\\n# Maße in mm\\nwidth, depth, height = ${a}, ${b}, ${h}\\nresult = cq.Workplane("XY").box(width, depth, height, centered=(True, True, False))\\n\\n# Export\\ncq.exporters.export(result, "anycube.stl")\\ncq.exporters.export(result, "anycube.step")`
-        : params.kind === 'cylinder'
-          ? `import cadquery as cq\\n\\n# Maße in mm\\ndiameter, height = ${a}, ${h}\\nresult = cq.Workplane("XY").cylinder(height, diameter / 2, centered=(True, True, False))\\n\\n# Export\\ncq.exporters.export(result, "anycube.stl")\\ncq.exporters.export(result, "anycube.step")`
-          : `import cadquery as cq\\n\\n# Maße in mm\\ndiameter = ${a}\\nresult = cq.Workplane("XY").sphere(diameter / 2)\\n\\n# Export\\ncq.exporters.export(result, "anycube.stl")\\ncq.exporters.export(result, "anycube.step")`;
-      setCadQueryCode(script);
-      setCadQueryModelInfo(`${names[params.kind]} · ${dimensions.join(' × ')} mm · STL und STEP`);
-      const response = await fetch(CADQUERY_URL + '/model', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: 'Anycube ' + params.kind, units: 'mm', features: [{ id: 'main-body', kind: params.kind, dimensions, position: [0, 0, 0] }] }),
-      });
-      const result = await response.json().catch(() => ({})) as any;
-      if (!response.ok) throw new Error(result.detail || 'CadQuery-Server HTTP ' + response.status);
-      const decode = (encoded: string) => { const binary = atob(encoded); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i); return bytes.buffer; };
-      if (typeof result.stl_base64 !== 'string' || typeof result.step_base64 !== 'string') throw new Error('CadQuery hat keine vollständigen STL-/STEP-Daten geliefert.');
-      setStl(decode(result.stl_base64)); setStep(decode(result.step_base64)); setThreeMf(null);
-      setBuiltParams(null); setBuiltFigureJson(null);
-      setCadQueryStatus('Erfolgreich: CadQuery hat das Grundmodell berechnet. STL und STEP sind bereit.');
-      setMessage('CadQuery-Modell erfolgreich erstellt.');
-      setAiNotice('CadQuery-Modell erstellt. Geometrie in der 3D-Vorschau prüfen.');
-    } catch (error) { setCadQueryStatus(error instanceof Error ? error.message : 'CadQuery-Berechnung fehlgeschlagen.'); }
-    finally { setCadQueryBusy(false); }
-  };
 
 
 
@@ -834,7 +703,7 @@ export default function App() {
   };
 
   const generateStagedCad = async () => {
-    if (!aiDescription.trim() || stagedCadBusy || cadQueryBusy) return;
+    if (!aiDescription.trim() || stagedCadBusy) return;
     const maxAttempts = 3;
     let lastFailure = '';
     setStagedCadBusy(true); setStagedCadIndex(0); setStagedCadLog([]); setStagedCadPlan(null); setCadQueryCode('');
@@ -904,7 +773,7 @@ export default function App() {
   };
 
   const editExistingCadModel = async () => {
-    if (!stagedCadPlan || !aiEditInstruction.trim() || stagedCadBusy || cadQueryBusy) return;
+    if (!stagedCadPlan || !aiEditInstruction.trim() || stagedCadBusy) return;
     setStagedCadBusy(true); setStagedCadIndex(0); setStagedCadLog([]);
     let lastFailure = '';
     try {
@@ -959,100 +828,6 @@ export default function App() {
       setCadQueryStatus(message); setAiNotice(message);
     } finally { setStagedCadBusy(false); }
   };
-  const generateAiCad = async () => {
-    if (!aiDescription.trim() || aiCadBusy) return;
-    setAiCadBusy(true);
-    setAiNotice('WaveSpeed KI analysiert die Konstruktion und erstellt parametrische CAD-Daten …');
-    try {
-      const response = await waveSpeedRequest({
-        action: 'generate-cad',
-        description: aiDescription.trim(),
-        model: 'deepseek/deepseek-v4-flash',
-      }) as any;
-      const validation = validateFigureCadDocument(response?.document);
-      if (!validation.valid) throw new Error('Die KI-Antwort hat die CAD-Prüfung nicht bestanden: ' + validation.errors.slice(0, 5).join(' '));
-      const nextJson = JSON.stringify(validation.document, null, 2);
-      setFigureJson(nextJson);
-      setBuiltFigureJson(null);
-      setAiNotice('CAD-Auftrag erstellt und strukturell geprüft. ' + validation.document.parts.length + ' Bauteile. Jetzt kannst du das Modell im 3D-Kern aufbauen.');
-      setMessage('KI CAD by Dittert: parametrischer CAD-Auftrag übernommen.');
-    } catch (error) {
-      setAiNotice(error instanceof Error ? error.message : 'Die KI-CAD-Erstellung ist fehlgeschlagen.');
-    } finally { setAiCadBusy(false); }
-  };
-
-
-  const generateCadCode = async () => {
-    if (!aiDescription.trim() || cadCodeBusy) return;
-    setCadCodeBusy(true);
-    setCadCodeStatus('WaveSpeed erstellt Build123d-Python-Code …');
-    try {
-      const response = await waveSpeedRequest({ action: 'generate-cad-code', description: aiDescription.trim() }) as any;
-      if (typeof response?.code !== 'string' || !response.code.trim()) throw new Error('Die KI hat keinen ausführbaren CAD-Code geliefert.');
-      setCadCode(response.code);
-      setCadCodeName(typeof response.name === 'string' ? response.name : 'Anycube CAD Modell');
-      setCadCodeNotes(Array.isArray(response.notes) ? response.notes.filter((item: unknown): item is string => typeof item === 'string').slice(0, 12) : []);
-      setCadCodeStatus('CAD-Code erzeugt. Vor der Ausführung wird er serverseitig auf erlaubte Python- und CAD-Befehle geprüft.');
-    } catch (error) {
-      setCadCodeStatus(error instanceof Error ? error.message : 'CAD-Code konnte nicht erzeugt werden.');
-    } finally { setCadCodeBusy(false); }
-  };
-
-  const executeCadCode = async () => {
-    if (!cadCode.trim() || cadCodeBusy) return;
-    setCadCodeBusy(true);
-    setCadCodeStatus('CAD-Code wird geprüft und mit Build123d berechnet …');
-    try {
-      const response = await fetch(BUILD123D_URL + '/code', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: cadCodeName, code: cadCode }),
-      });
-      const result = await response.json().catch(() => ({})) as any;
-      if (!response.ok) throw new Error(result.detail || result.error || ('CAD-Server HTTP ' + response.status));
-      const decode = (encoded: string) => {
-        const binary = atob(encoded); const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-        return bytes.buffer;
-      };
-      setStl(decode(result.stl_base64));
-      setStep(decode(result.step_base64));
-      setThreeMf(null);
-      setBuiltParams(null);
-      setBuiltFigureJson(null);
-      setCadCodeStatus('Erfolgreich: Build123d hat den CAD-Code ausgeführt. STL und STEP sind bereit.');
-      setMessage('KI-CAD-Code erfolgreich ausgeführt.');
-      setAiNotice('Code-Modell erstellt. Bitte Geometrie in der 3D-Vorschau kontrollieren.');
-    } catch (error) {
-      setCadCodeStatus(error instanceof Error ? error.message : 'CAD-Code-Ausführung fehlgeschlagen.');
-    } finally { setCadCodeBusy(false); }
-  };
-
-  const buildFigurePrompt = () => {
-    const prompt = `Du bist der Anycube Figuren-CAD-Konstrukteur. Erzeuge aus meiner Beschreibung eine maßhaltige, mehrteilige 3D-Figur. Gib ausschließlich ein JSON-Objekt nach diesem Schema zurück:
-{
-  "schema": "anycube.figure",
-  "version": 1,
-  "name": "Figurenname",
-  "units": "mm",
-  "targetHeight": 120,
-  "parts": [
-    {
-      "id": "body",
-      "name": "Körper",
-      "kind": "cylinder",
-      "dimensions": { "diameter": 28, "height": 55 },
-      "position": { "x": 0, "y": 0, "z": 0 },
-      "rotation": { "x": 0, "y": 0, "z": 0 },
-      "parentId": null,
-      "assembly": "union"
-    }
-  ]
-}
-Regeln: Maße und Positionen in mm. Erlaubte Grundformen sind box, cylinder und sphere. Quader brauchen width/depth/height, Zylinder diameter/height, Kugeln diameter. Jede Komponente erhält eindeutige id, name, position, rotation, parentId (ID oder null) und assembly (union oder separate). Drehungen in Grad. Alle Positionen sind relativ zum Figurenursprung; Elternteile dienen nur der logischen Zuordnung. Maximal 100 Teile. Die Figur soll druckbar konstruiert sein: Teile ausreichend dick, keine unrealistischen dünnen Verbindungen. Verwende einfache Volumenkörper, keine Meshes. Erfinde keine kritischen Maße; frage bei fehlenden Angaben nach. Beschreibung:
-${aiDescription}`;
-    void navigator.clipboard.writeText(prompt).then(() => setAiNotice('Figuren-CAD-Prompt kopiert. In ChatGPT einfügen und bei Bedarf ein Referenzbild mitsenden.')).catch(() => setAiNotice('Kopieren nicht möglich. Prompt bitte manuell kopieren.'));
-  };
-
   const readAssemblyDocument = (): FigureCadDocument | null => {
     try {
       const parsed: unknown = JSON.parse(figureJson.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
