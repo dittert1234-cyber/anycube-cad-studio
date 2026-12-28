@@ -807,33 +807,75 @@ export default function App() {
 
   const generateStagedCad = async () => {
     if (!aiDescription.trim() || stagedCadBusy || cadQueryBusy) return;
+    const maxAttempts = 3;
+    let lastFailure = '';
     setStagedCadBusy(true); setStagedCadIndex(0); setStagedCadLog([]); setStagedCadPlan(null); setCadQueryCode('');
-    setCadQueryStatus('WaveSpeed plant die Konstruktion von unten nach oben …');
     try {
-      const generated = await waveSpeedRequest({ action: 'generate-cad-plan', description: aiDescription.trim() }) as any;
-      const plan = generated?.plan;
-      if (!plan || !Array.isArray(plan.features) || !plan.features.length) throw new Error('Die KI hat keinen gültigen Konstruktionsplan geliefert.');
-      setStagedCadPlan(plan);
-      setAiNotice('Konstruktionsplan erstellt: ' + plan.features.length + ' Schritte. CadQuery baut jetzt jede Stufe einzeln auf.');
-      const decode = (encoded: string) => { const binary = atob(encoded); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i); return bytes.buffer; };
-      const built: any[] = []; const log: string[] = [];
-      for (let index = 0; index < plan.features.length; index += 1) {
-        const feature = plan.features[index]; built.push(feature); setStagedCadIndex(index + 1);
-        setCadQueryStatus('CadQuery berechnet Schritt ' + (index + 1) + ' von ' + plan.features.length + ': ' + feature.name + ' …');
-        const response = await fetch(CADQUERY_URL + '/model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: plan.name, units: 'mm', features: built }) });
-        const result = await response.json().catch(() => ({})) as any;
-        if (!response.ok) throw new Error('Schritt ' + (index + 1) + ' (' + feature.name + '): ' + (result.detail || 'CadQuery HTTP ' + response.status));
-        if (result.valid !== true || typeof result.stl_base64 !== 'string' || typeof result.step_base64 !== 'string' || typeof result.three_mf_base64 !== 'string') throw new Error('CadQuery hat nicht alle Exportdateien (STL/STEP/3MF) geliefert.');
-        setStl(decode(result.stl_base64)); setStep(decode(result.step_base64)); setThreeMf(decode(result.three_mf_base64));
-        setBuiltParams(null); setBuiltFigureJson(null);
-        if (typeof result.cadquery_code === 'string') setCadQueryCode(result.cadquery_code);
-        const line = '✓ Schritt ' + (index + 1) + '/' + plan.features.length + ': ' + feature.name + ' — ' + (feature.stage_note || 'Geometrie geprüft');
-        log.push(line); setStagedCadLog([...log]);
-        setCadQueryModelInfo(plan.name + ' · ' + (index + 1) + '/' + plan.features.length + ' Konstruktionsschritte · CadQuery');
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        setStagedCadIndex(0); setStagedCadLog([]);
+        setCadQueryStatus(attempt === 1
+          ? 'KI plant die Konstruktion …'
+          : 'KI überarbeitet den fehlgeschlagenen Konstruktionsplan (Versuch ' + attempt + '/' + maxAttempts + ') …');
+        const repairContext = lastFailure
+          ? '\n\nAUTOMATISCHE KORREKTUR: Der vorherige CAD-Plan ist fehlgeschlagen. Erzeuge einen vollständig korrigierten Plan. Fehler: ' + lastFailure + '. Prüfe besonders Überschneidungen, Maße, Positionen, Operationsreihenfolge und gültige Geometrie. Gib nur einen neuen vollständigen Plan zurück.'
+          : '';
+        const generated = await waveSpeedRequest({
+          action: 'generate-cad-plan',
+          description: aiDescription.trim() + repairContext,
+        }) as any;
+        const plan = generated?.plan;
+        if (!plan || !Array.isArray(plan.features) || plan.features.length < 1 || plan.features.length > 60) {
+          lastFailure = 'Die KI hat keinen gültigen Plan mit 1 bis 60 CAD-Features geliefert.';
+          if (attempt < maxAttempts) continue;
+          throw new Error(lastFailure);
+        }
+        setStagedCadPlan(plan);
+        const decode = (encoded: string) => {
+          const binary = atob(encoded); const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+          return bytes.buffer;
+        };
+        const built: any[] = []; const log: string[] = [];
+        try {
+          for (let index = 0; index < plan.features.length; index += 1) {
+            const feature = plan.features[index];
+            if (!feature || typeof feature.id !== 'string' || typeof feature.name !== 'string'
+              || !['box', 'cylinder', 'sphere', 'cone', 'torus', 'extruded_profile'].includes(feature.kind)
+              || !Array.isArray(feature.dimensions) || feature.dimensions.length !== 3
+              || !feature.dimensions.every((v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 2000)
+              || (feature.position !== undefined && (!Array.isArray(feature.position) || feature.position.length !== 3
+                || !feature.position.every((v: unknown) => typeof v === 'number' && Number.isFinite(v))))) {
+              throw new Error('Ungültige Feature-Daten in Konstruktionsschritt ' + (index + 1) + '.');
+            }
+            built.push(feature); setStagedCadIndex(index + 1);
+            setCadQueryStatus('CadQuery prüft Schritt ' + (index + 1) + '/' + plan.features.length + ': ' + feature.name + ' …');
+            const response = await fetch(CADQUERY_URL + '/model', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: plan.name || 'Anycube CAD Modell', units: 'mm', features: built }),
+            });
+            const result = await response.json().catch(() => ({})) as any;
+            if (!response.ok) throw new Error('Schritt ' + (index + 1) + ' (' + feature.name + '): ' + (result.detail || 'CadQuery HTTP ' + response.status));
+            if (result.valid !== true || typeof result.stl_base64 !== 'string'
+              || typeof result.step_base64 !== 'string' || typeof result.three_mf_base64 !== 'string') {
+              throw new Error('CadQuery hat in Schritt ' + (index + 1) + ' keine vollständigen, geprüften Exportdaten geliefert.');
+            }
+            setStl(decode(result.stl_base64)); setStep(decode(result.step_base64)); setThreeMf(decode(result.three_mf_base64));
+            setBuiltParams(null); setBuiltFigureJson(null);
+            if (typeof result.cadquery_code === 'string') setCadQueryCode(result.cadquery_code);
+            const line = '✓ Schritt ' + (index + 1) + '/' + plan.features.length + ': ' + feature.name + ' — ' + (feature.stage_note || 'CadQuery-Geometrie gültig');
+            log.push(line); setStagedCadLog([...log]);
+            setCadQueryModelInfo((plan.name || 'Anycube CAD Modell') + ' · ' + (index + 1) + '/' + plan.features.length + ' Konstruktionsschritte · CadQuery');
+          }
+          setCadQueryStatus('Fertig: ' + plan.features.length + ' CAD-Schritte berechnet und auf gültige Geometrie geprüft.');
+          setMessage('Anycube hat den CAD-Plan aufgebaut und jeden Zwischenstand durch CadQuery prüfen lassen.');
+          setAiNotice('Konstruktion abgeschlossen. Bitte die 3D-Vorschau kontrollieren; STL, STEP und 3MF sind bereit.');
+          return;
+        } catch (error) {
+          lastFailure = error instanceof Error ? error.message : String(error);
+          setStagedCadLog((current) => [...current, '✕ Versuch ' + attempt + ' fehlgeschlagen: ' + lastFailure]);
+          if (attempt === maxAttempts) throw new Error('Nach ' + maxAttempts + ' Versuchen kein gültiges Modell. Letzter Fehler: ' + lastFailure);
+        }
       }
-      setCadQueryStatus('Fertig: ' + plan.features.length + ' echte CadQuery-Bauschritte berechnet. STL und STEP sind bereit.');
-      setMessage('CadQuery hat die Konstruktion stufenweise aufgebaut und jeden Zwischenstand geprüft.');
-      setAiNotice('Konstruktion abgeschlossen. Du kannst den generierten CadQuery-Code prüfen und STL/STEP exportieren.');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Schrittweise CAD-Konstruktion fehlgeschlagen.';
       setCadQueryStatus(message); setAiNotice(message);
