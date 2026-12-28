@@ -80,7 +80,7 @@ def source_for(features: list[Feature], name: str) -> str:
     lines += ["", "result = cq.Compound.makeCompound([part.val() for part in parts])",
               'cq.exporters.export(result, "modell.stl")',
               'cq.exporters.export(result, "modell.step")']
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 @app.get("/health")
 def health():
