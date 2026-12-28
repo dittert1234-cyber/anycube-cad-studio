@@ -678,27 +678,6 @@ export default function App() {
   const [aiNotice, setAiNotice] = useState('');
   const [aiCadBusy, setAiCadBusy] = useState(false);
 
-  const buildAiPrompt = () => {
-    const prompt = `Du bist mein CAD-Konstruktionsassistent für Anycube CAD Studio. Erstelle aus meiner Beschreibung einen technisch plausiblen, parametrischen CAD-Auftrag. Gib ausschließlich ein gültiges JSON-Objekt zurück, ohne Markdown und ohne Erklärtext. Verwende genau dieses Schema:
-{
-  "kind": "box | cylinder | sphere | extrusion",
-  "width": 40,
-  "depth": 30,
-  "height": 20,
-  "diameter": 30,
-  "edgeTreatment": "none | fillet | chamfer",
-  "edgeAmount": 2,
-  "holes": [{"id":"1","x":0,"y":0,"diameter":6}],
-  "thread": null,
-  "hollow": null,
-  "sketchPoints": [],
-  "booleanOperation": null
-}
-Regeln: Maße in mm; kind muss box, cylinder, sphere oder extrusion sein; bei extrusion enthält sketchPoints mindestens 3 XY-Paare und height ist die Extrusionshöhe; Bohrungen sind parallel zur Z-Achse und X/Y beziehen sich auf die Bauteilmitte; Sacklöcher dürfen zusätzlich "depth" enthalten; Gewinde darf null sein oder {"mode":"external"|"internal","size":"M3"|"M4"|"M5"|"M6"|"M8"|"M10"|"M12"} und bei Innengewinden zusätzlich x,y,depth enthalten. Hohlkörper darf null sein oder {"wallThickness":2,"bottomThickness":3,"openTop":true}. booleanOperation darf null sein oder {"operation":"subtract","kind":"cylinder","width":10,"depth":10,"height":25,"diameter":10,"x":0,"y":0,"z":0}. Keine unbekannten Eigenschaften. Erfinde keine fehlenden kritischen Maße: frage zuerst nach. Prüfe Wandstärken, Randabstände und Kollisionen. Beschreibung:
-${aiDescription}`;
-    void navigator.clipboard.writeText(prompt).then(() => setAiNotice('Konstruktions-Prompt kopiert. Öffne ChatGPT, füge ihn ein und ergänze bei Bedarf ein Bild.')).catch(() => setAiNotice('Kopieren nicht möglich. Markiere den Prompt und kopiere ihn manuell.'));
-  };
-
   const generateAiCad = async () => {
     if (!aiDescription.trim() || aiCadBusy) return;
     setAiCadBusy(true);
@@ -720,74 +699,6 @@ ${aiDescription}`;
     } catch (error) {
       setAiNotice(error instanceof Error ? error.message : 'Die KI-CAD-Erstellung ist fehlgeschlagen.');
     } finally { setAiCadBusy(false); }
-  };
-
-  const importAiJson = () => {
-    try {
-      // Accept common chat formatting without weakening the structural validation.
-      const normalizedJson = aiJson
-        .replace(/[“”„]/g, '"')
-        .replace(/[‘’]/g, "'")
-        .trim()
-        .replace(/^\x60{3}(?:json)?\s*/i, '')
-        .replace(/\s*\x60{3}$/, '');
-      const raw: unknown = JSON.parse(normalizedJson);
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-        throw new Error('Bitte ein einzelnes JSON-Objekt einfügen.');
-      }
-      const parsed = raw as PrimitiveParameters;
-      parsed.hollow = parsed.hollow ?? null;
-      parsed.sketchPoints = parsed.sketchPoints ?? [];
-      parsed.booleanOperation = parsed.booleanOperation ?? null;
-      const positive = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0;
-      const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
-      const validBaseDimensions =
-        (parsed.kind === 'box' && positive(parsed.width) && positive(parsed.depth) && positive(parsed.height)) ||
-        (parsed.kind === 'cylinder' && positive(parsed.diameter) && positive(parsed.height)) ||
-        (parsed.kind === 'sphere' && positive(parsed.diameter)) ||
-        (parsed.kind === 'extrusion' && positive(parsed.height));
-      const validEdges = parsed.edgeTreatment === 'none' ||
-        (['fillet', 'chamfer'].includes(parsed.edgeTreatment) && positive(parsed.edgeAmount));
-      const validHoles = Array.isArray(parsed.holes) && parsed.holes.length <= 32 &&
-        parsed.holes.every((hole) => hole && typeof hole.id === 'string' && finite(hole.x) &&
-          finite(hole.y) && positive(hole.diameter) && (hole.depth === undefined || positive(hole.depth)));
-      const validThread = parsed.thread === null ||
-        (parsed.thread && ['external', 'internal'].includes(parsed.thread.mode) &&
-          ['M3','M4','M5','M6','M8','M10','M12'].includes(parsed.thread.size) &&
-          (parsed.thread.mode === 'external' || (finite(parsed.thread.x) && finite(parsed.thread.y) && positive(parsed.thread.depth))));
-      const validHollow = parsed.hollow === null ||
-        (parsed.hollow && positive(parsed.hollow.wallThickness) && positive(parsed.hollow.bottomThickness) &&
-          typeof parsed.hollow.openTop === 'boolean' && parsed.kind !== 'extrusion');
-      const validSketch = Array.isArray(parsed.sketchPoints) &&
-        parsed.sketchPoints.every((point) => Array.isArray(point) && point.length === 2 && point.every(finite)) &&
-        (parsed.kind !== 'extrusion' || parsed.sketchPoints.length >= 3);
-      const booleanBody = parsed.booleanOperation;
-      const validBooleanDimensions = booleanBody && (
-        (booleanBody.kind === 'box' && positive(booleanBody.width) && positive(booleanBody.depth) && positive(booleanBody.height)) ||
-        (booleanBody.kind === 'cylinder' && positive(booleanBody.diameter) && positive(booleanBody.height)) ||
-        (booleanBody.kind === 'sphere' && positive(booleanBody.diameter))
-      );
-      const validBoolean = booleanBody === null ||
-        (booleanBody && ['union','subtract','intersect'].includes(booleanBody.operation) &&
-          ['box','cylinder','sphere'].includes(booleanBody.kind) && validBooleanDimensions &&
-          [booleanBody.x, booleanBody.y, booleanBody.z].every(finite));
-      if (!['box', 'cylinder', 'sphere', 'extrusion'].includes(parsed.kind) ||
-          !['none', 'fillet', 'chamfer'].includes(parsed.edgeTreatment) ||
-          !validBaseDimensions || !validEdges || !validHoles || !validThread ||
-          !validHollow || !validSketch || !validBoolean) {
-        throw new Error('Das JSON entspricht nicht dem Anycube-CAD-Schema. Prüfe die Maße und Pflichtfelder für den gewählten Körper.');
-      }
-      setParams(parsed);
-      setStl(null);
-      setStep(null);
-      setThreeMf(null);
-      setBuiltParams(null);
-      setOperationError(null);
-      setAiNotice('CAD-Auftrag übernommen. Prüfe die Maße und berechne anschließend das 3D-Modell.');
-      setMessage('KI-CAD-Auftrag übernommen. Bitte Modell berechnen.');
-    } catch (error) {
-      setAiNotice(error instanceof Error ? error.message : 'Ungültiges JSON.');
-    }
   };
 
   const buildFigurePrompt = () => {
