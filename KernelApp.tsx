@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import { KernelClient } from './kernelClient';
+import { installAnycubeBridge } from './aiBridge';
 import type { BooleanDefinition, CadEdgeData, CadFaceMesh, CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters, ThreadSize } from './kernelTypes';
 import { validateFigureCadDocument, type FigureCadDocument, type FigurePart } from './figureTypes';
 import { detectImportFormat, SUPPORTED_IMPORT_ACCEPT, IMPORT_FORMATS } from './importManager';
@@ -171,6 +172,32 @@ export default function App() {
     return () => { c.dispose(); client.current = null; };
   }, []);
 
+  useEffect(() => {
+    const bridge = {
+      version: '1.0' as const,
+      getStatus: () => ({ ready: status === 'ready', busy, kernel: status, parameters: structuredClone(params), modelBuilt: stl !== null }),
+      createPrimitive: async (input?: Record<string, unknown>) => {
+        if (!client.current || status !== 'ready') return { ok: false, message: 'OpenCascade ist noch nicht bereit.' };
+        if (busy) return { ok: false, message: 'Der CAD-Kern bearbeitet bereits einen Auftrag.' };
+        const next = input ? { ...params, ...input } as PrimitiveParameters : structuredClone(params);
+        setBusy(true); setOperationError(null); setMessage('KI-Schnittstelle: CAD-Modell wird berechnet …');
+        try {
+          const result = await client.current.createPrimitive(next);
+          if (result.type !== 'primitive-result') throw new Error(result.message);
+          setParams(next); setStl(result.stl); setCadFaces(result.faces ?? []); setCadEdges(result.edges ?? []);
+          setSelectedCadFace(null); setSelectedCadEdge(null); setStep(result.step); setThreeMf(result.threeMf);
+          setBuiltParams(structuredClone(next)); setBuiltFigureJson(null); setActivePage('cad');
+          setMessage('KI-Schnittstelle: ' + result.message);
+          return { ok: true, message: result.message };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          setOperationError(message); setMessage(message); return { ok: false, message };
+        } finally { setBusy(false); }
+      },
+      getScreenshot: () => { const canvas = viewportRef.current?.querySelector('canvas'); return canvas ? canvas.toDataURL('image/png') : null; },
+    };
+    return installAnycubeBridge(bridge);
+  }, [status, busy, params, stl]);
   useEffect(() => {
     const host = viewportRef.current;
     if (!host) return;
