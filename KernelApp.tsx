@@ -8,6 +8,7 @@ import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import { KernelClient } from './kernelClient';
 import { installAnycubeBridge, mergePrimitiveParameters } from './aiBridge';
+import { validateCadPlan } from './cadAgent';
 import type { BooleanDefinition, CadEdgeData, CadFaceMesh, CadKernelStatus, EdgeTreatment, HoleDefinition, PrimitiveKind, PrimitiveParameters, ThreadSize } from './kernelTypes';
 import { validateFigureCadDocument, type FigureCadDocument, type FigurePart } from './figureTypes';
 import { detectImportFormat, SUPPORTED_IMPORT_ACCEPT, IMPORT_FORMATS } from './importManager';
@@ -777,8 +778,9 @@ export default function App() {
         reader.readAsDataURL(referenceImage);
       });
       const generated = await waveSpeedRequest({ action: 'generate-cad-plan-image', image, description: aiDescription.trim() }) as any;
-      const plan = generated?.plan;
-      if (!plan || !Array.isArray(plan.features) || !plan.features.length) throw new Error('Die Bild-KI hat keinen gültigen Konstruktionsplan geliefert.');
+      const validation = validateCadPlan(generated?.plan);
+      if (!validation.valid) throw new Error('Bild-CAD-Plan abgelehnt: ' + validation.errors.join(' '));
+      const plan = validation.plan;
       setStagedCadPlan(plan);
       setAiNotice('Bildanalyse abgeschlossen. ' + plan.features.length + ' parametrische Konstruktionsschritte werden berechnet.');
       const decode = (encoded: string) => { const binary = atob(encoded); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i); return bytes.buffer; };
@@ -823,12 +825,13 @@ export default function App() {
           action: 'generate-cad-plan',
           description: aiDescription.trim() + repairContext,
         }) as any;
-        const plan = generated?.plan;
-        if (!plan || !Array.isArray(plan.features) || plan.features.length < 1 || plan.features.length > 60) {
-          lastFailure = 'Die KI hat keinen gültigen Plan mit 1 bis 60 CAD-Features geliefert.';
+        const validation = validateCadPlan(generated?.plan);
+        if (!validation.valid) {
+          lastFailure = 'KI-Plan abgelehnt: ' + validation.errors.join(' ');
           if (attempt < maxAttempts) continue;
           throw new Error(lastFailure);
         }
+        const plan = validation.plan;
         setStagedCadPlan(plan);
         const decode = (encoded: string) => {
           const binary = atob(encoded); const bytes = new Uint8Array(binary.length);
@@ -839,14 +842,6 @@ export default function App() {
         try {
           for (let index = 0; index < plan.features.length; index += 1) {
             const feature = plan.features[index];
-            if (!feature || typeof feature.id !== 'string' || typeof feature.name !== 'string'
-              || !['box', 'cylinder', 'sphere', 'cone', 'torus', 'extruded_profile'].includes(feature.kind)
-              || !Array.isArray(feature.dimensions) || feature.dimensions.length !== 3
-              || !feature.dimensions.every((v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 2000)
-              || (feature.position !== undefined && (!Array.isArray(feature.position) || feature.position.length !== 3
-                || !feature.position.every((v: unknown) => typeof v === 'number' && Number.isFinite(v))))) {
-              throw new Error('Ungültige Feature-Daten in Konstruktionsschritt ' + (index + 1) + '.');
-            }
             built.push(feature); setStagedCadIndex(index + 1);
             setCadQueryStatus('CadQuery prüft Schritt ' + (index + 1) + '/' + plan.features.length + ': ' + feature.name + ' …');
             const response = await fetch(CADQUERY_URL + '/model', {
