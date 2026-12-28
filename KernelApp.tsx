@@ -910,47 +910,49 @@ export default function App() {
     try {
       const maxAttempts = 2;
       for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-        setCadQueryStatus(attempt === 1 ? 'KI analysiert das bestehende parametrische Modell und plant nur die gewünschte Änderung …' : 'KI korrigiert den Änderungsplan anhand des CadQuery-Fehlers …');
-        const context = [
-          'Du bearbeitest ein EXISTIERENDES parametrisches CadQuery-Modell. Ändere es gezielt entsprechend der Änderungsanweisung und erhalte alle nicht betroffenen Bauteile, Maße und Positionen.',
-          'Gib ausschließlich ein vollständiges JSON-Objekt mit name und features im bekannten Anycube-CAD-Planformat zurück. Keine Erklärung und kein Markdown.',
-          'BESTEHENDER PLAN: ' + JSON.stringify(stagedCadPlan),
-          'ÄNDERUNGSANWEISUNG: ' + aiEditInstruction.trim(),
-          lastFailure ? 'LETZTER CADQUERY-FEHLER: ' + lastFailure + '. Korrigiere den Plan, ohne die gewünschte Änderung zu verlieren.' : '',
-          'Beachte: IDs müssen eindeutig sein. Maße in mm. Erlaubte Formen: box, cylinder, sphere, cone, torus, extruded_profile. Operationen: separate, add, union, cut, intersect.'
-        ].filter(Boolean).join('\n\n');
-        const generated = await waveSpeedRequest({ action: 'generate-cad-plan', description: context }) as any;
-        const validation = validateCadPlan(generated?.plan);
-        if (!validation.valid) {
-          lastFailure = 'Änderungsplan abgelehnt: ' + validation.errors.join(' ');
-          if (attempt < maxAttempts) continue;
-          throw new Error(lastFailure);
+        try {
+          setCadQueryStatus(attempt === 1 ? 'KI analysiert das bestehende parametrische Modell und plant nur die gewünschte Änderung …' : 'KI korrigiert den Änderungsplan anhand des CadQuery-Fehlers …');
+          const context = [
+            'Du bearbeitest ein EXISTIERENDES parametrisches CadQuery-Modell. Ändere es gezielt entsprechend der Änderungsanweisung und erhalte alle nicht betroffenen Bauteile, Maße und Positionen.',
+            'Gib ausschließlich ein vollständiges JSON-Objekt mit name und features im bekannten Anycube-CAD-Planformat zurück. Keine Erklärung und kein Markdown.',
+            'BESTEHENDER PLAN: ' + JSON.stringify(stagedCadPlan),
+            'ÄNDERUNGSANWEISUNG: ' + aiEditInstruction.trim(),
+            lastFailure ? 'LETZTER FEHLER: ' + lastFailure + '. Korrigiere den Plan, ohne die gewünschte Änderung zu verlieren.' : '',
+            'Maße in mm. Erlaubte Formen: box, cylinder, sphere, cone, torus, extruded_profile. Operationen: separate, add, union, cut, intersect.'
+          ].filter(Boolean).join('\n\n');
+          const generated = await waveSpeedRequest({ action: 'generate-cad-plan', description: context }) as any;
+          const validation = validateCadPlan(generated?.plan);
+          if (!validation.valid) throw new Error('Änderungsplan abgelehnt: ' + validation.errors.join(' '));
+          const plan = validation.plan;
+          let finalResult: any = null;
+          const built: any[] = [];
+          for (let index = 0; index < plan.features.length; index += 1) {
+            const feature = plan.features[index]; built.push(feature); setStagedCadIndex(index + 1);
+            setCadQueryStatus('CadQuery prüft geändertes Modell: Schritt ' + (index + 1) + '/' + plan.features.length + ' – ' + feature.name + ' …');
+            const response = await fetch(CADQUERY_URL + '/model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: plan.name, units: 'mm', features: built }) });
+            const result = await response.json().catch(() => ({})) as any;
+            if (!response.ok) throw new Error('Schritt ' + (index + 1) + ' (' + feature.name + '): ' + (result.detail || 'CadQuery HTTP ' + response.status));
+            if (result.valid !== true || typeof result.stl_base64 !== 'string' || typeof result.step_base64 !== 'string' || typeof result.three_mf_base64 !== 'string') throw new Error('CadQuery lieferte keine vollständigen Exportdaten.');
+            finalResult = result;
+          }
+          if (!finalResult) throw new Error('Der Änderungsplan enthält keine berechenbaren Features.');
+          const decode = (encoded: string) => { const binary = atob(encoded); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i); return bytes.buffer; };
+          setStagedCadPlan(plan);
+          setStl(decode(finalResult.stl_base64)); setStep(decode(finalResult.step_base64)); setThreeMf(decode(finalResult.three_mf_base64));
+          setCadQueryCode(typeof finalResult.cadquery_code === 'string' ? finalResult.cadquery_code : '');
+          setBuiltParams(null); setBuiltFigureJson(null);
+          setCadQueryModelInfo(plan.name + ' · ' + plan.features.length + ' Features · bearbeitet mit CadQuery');
+          setCadQueryStatus('Änderung übernommen. Das vollständige Modell wurde neu berechnet und geprüft.');
+          setAiNotice('Bestehendes Modell gezielt geändert. Exportdateien wurden aktualisiert.');
+          setMessage('Parametrisches Modell geändert und neu berechnet.');
+          setAiEditInstruction('');
+          setStagedCadLog(['✓ Geändertes Modell mit ' + plan.features.length + ' Features erfolgreich geprüft.']);
+          return;
+        } catch (error) {
+          lastFailure = error instanceof Error ? error.message : String(error);
+          setStagedCadLog((current) => [...current, '✕ Änderungsversuch ' + attempt + ' fehlgeschlagen: ' + lastFailure]);
+          if (attempt === maxAttempts) throw new Error('Modelländerung nach ' + maxAttempts + ' Versuchen fehlgeschlagen. Letzter Fehler: ' + lastFailure);
         }
-        const plan = validation.plan;
-        let finalResult: any = null;
-        const built: any[] = [];
-        for (let index = 0; index < plan.features.length; index += 1) {
-          const feature = plan.features[index]; built.push(feature); setStagedCadIndex(index + 1);
-          setCadQueryStatus('CadQuery prüft geändertes Modell: Schritt ' + (index + 1) + '/' + plan.features.length + ' – ' + feature.name + ' …');
-          const response = await fetch(CADQUERY_URL + '/model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: plan.name, units: 'mm', features: built }) });
-          const result = await response.json().catch(() => ({})) as any;
-          if (!response.ok) throw new Error('Schritt ' + (index + 1) + ' (' + feature.name + '): ' + (result.detail || 'CadQuery HTTP ' + response.status));
-          if (result.valid !== true || typeof result.stl_base64 !== 'string' || typeof result.step_base64 !== 'string' || typeof result.three_mf_base64 !== 'string') throw new Error('CadQuery lieferte keine vollständigen Exportdaten.');
-          finalResult = result;
-          setStagedCadLog((current) => [...current, '✓ Änderung geprüft: ' + feature.name]);
-        }
-        const decode = (encoded: string) => { const binary = atob(encoded); const bytes = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i); return bytes.buffer; };
-        if (!finalResult) throw new Error('Der Änderungsplan enthält keine berechenbaren Features.');
-        setStagedCadPlan(plan);
-        setStl(decode(finalResult.stl_base64)); setStep(decode(finalResult.step_base64)); setThreeMf(decode(finalResult.three_mf_base64));
-        setCadQueryCode(typeof finalResult.cadquery_code === 'string' ? finalResult.cadquery_code : '');
-        setBuiltParams(null); setBuiltFigureJson(null);
-        setCadQueryModelInfo(plan.name + ' · ' + plan.features.length + ' Features · bearbeitet mit CadQuery');
-        setCadQueryStatus('Änderung übernommen. Das vollständige Modell wurde neu berechnet und geprüft.');
-        setAiNotice('Bestehendes Modell gezielt geändert. Exportdateien wurden aktualisiert.');
-        setMessage('Parametrisches Modell geändert und neu berechnet.');
-        setAiEditInstruction('');
-        return;
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Modelländerung fehlgeschlagen.';
