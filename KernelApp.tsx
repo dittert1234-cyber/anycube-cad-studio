@@ -963,7 +963,7 @@ ${aiDescription}`;
       <div className="top-actions"><span className="cloud-save-status" role="status">{storageStatus}</span><span className={`status ${status}`}><i />{status === 'ready' ? 'OpenCascade bereit' : status === 'error' ? 'Kernel-Fehler' : 'Initialisierung'}</span></div>
     </header>
     <nav className="workspace-nav" aria-label="Arbeitsbereiche">
-      {([['cad','CAD-Konstruktion','Grundkörper & Bearbeitung'],['templates','Vorlagen','Fertige Konstruktionen'],['ai','KI-Modellierung','WaveSpeed & KI-CAD'],['assembly','Baugruppen','Mehrteilige Modelle'],['import','Import & Export','Dateien & Formate']] as const).map(([id,label,description]) => <button key={id} type="button" className={`workspace-tab ${activePage === id ? 'active' : ''}`} aria-current={activePage === id ? 'page' : undefined} onClick={() => setActivePage(id)}><strong>{label}</strong><small>{description}</small></button>)}
+      {([['cad','CAD-Konstruktion','Grundkörper & Bearbeitung'],['templates','Vorlagen','Fertige Konstruktionen'],['ai','KI CAD by Dittert','WaveSpeed · KI-Agent · CAD-Code'],['assembly','Baugruppen','Mehrteilige Modelle'],['import','Import & Export','Dateien & Formate']] as const).map(([id,label,description]) => <button key={id} type="button" className={`workspace-tab ${activePage === id ? 'active' : ''}`} aria-current={activePage === id ? 'page' : undefined} onClick={() => setActivePage(id)}><strong>{label}</strong><small>{description}</small></button>)}
     </nav>
     <div className="workspace">
       <aside className={`panel ${activePage === 'import' ? 'panel-hidden' : ''}`}>
@@ -1127,7 +1127,7 @@ ${aiDescription}`;
         <button className="tool ai-action" disabled={status !== 'ready' || busy} onClick={() => void buildConstructionTemplate()}>Vorlage als 3D-Modell erstellen</button>
         </div>}
         {activePage === 'ai' && <div className="tool-page">
-        <p className="eyebrow">KI-BILD ZU 3D · WAVESPEED</p>
+        <p className="eyebrow">KI CAD BY DITTERT</p><h2>KI-Konstruktionsagent</h2><p className="small-note">Ein eigener Arbeitsbereich für KI-gestützte Konstruktion: Bild-zu-3D mit WaveSpeed, künftig CAD-Code per KI, automatische Modellprüfung und 3D-Vorschau.</p><div className="section-rule" /><p className="eyebrow">BILD ZU 3D · WAVESPEED</p>
         <p className="small-note">Lade eine einzelne Hauptansicht hoch. Anycube sendet sie über Supabase sicher an WaveSpeed TRELLIS.2. Testprofil: 1024 px, Textur 2048, 200.000 Flächen. Der Auftrag kann kostenpflichtig sein.</p>
         <div className="field-grid">
           <label className="field-label">Gewünschte Breite (mm)
@@ -1206,6 +1206,7 @@ ${aiDescription}`;
         <div className="section-rule" />
         <button className="primary" disabled={!canCreate} onClick={create}>{busy ? 'Berechne …' : '3D-Modell berechnen'}</button>
         <div className="export-row"><button className="tool" disabled={!stl || busy || modelOutOfDate} onClick={() => download(stl, 'stl')}>STL</button><button className="tool" disabled={!step || busy || modelOutOfDate} onClick={() => download(step, 'step')}>STEP</button><button className="tool" disabled={!threeMf || busy || modelOutOfDate} onClick={() => download(threeMf, '3mf')}>3MF</button></div>
+        </>}
       </aside>
       <section className="viewport-panel">
         <div className="viewport-head"><div><b>{names[params.kind]}</b><span> · OpenCascade B-Rep</span></div><div className="viewport-tools"><button type="button" className="tool" onClick={() => { if (cameraRef.current && controlsRef.current) { cameraRef.current.position.set(260, 230, 280); controlsRef.current.target.set(0, 0, 25); controlsRef.current.update(); } }}>3D-Ansicht</button><button type="button" className="tool" onClick={() => { if (cameraRef.current && controlsRef.current) { cameraRef.current.position.set(0, 0, 360); controlsRef.current.target.set(0, 0, 0); controlsRef.current.update(); } }}>Oben</button><button type="button" className="tool" onClick={() => { if (cameraRef.current && controlsRef.current) { cameraRef.current.position.set(0, -360, 80); controlsRef.current.target.set(0, 0, 30); controlsRef.current.update(); } }}>Vorne</button><span className="unit-tag">{modelOutOfDate ? 'Änderungen noch nicht berechnet' : 'Bauplatte 220 × 220 mm · mm'}</span></div></div>
