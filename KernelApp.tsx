@@ -1122,8 +1122,8 @@ ${aiDescription}`;
         <button className="tool ai-action" disabled={status !== 'ready' || busy} onClick={() => void buildConstructionTemplate()}>Vorlage als 3D-Modell erstellen</button>
         </div>}
         {activePage === 'ai' && <div className="tool-page">
-        <p className="eyebrow">PYTHON CAD WORKSPACE</p><h2>Python-CAD-Arbeitsplatz</h2><p className="small-note">Der Python-CAD-Bereich bleibt auch ohne KI nutzbar. Die bisherige JSON-Figurenoberfläche ist vorerst ausgeblendet und bleibt intern erhalten, bis CadQuery integriert ist.</p><div className="section-rule" /><p className="eyebrow">BILD ZU 3D · WAVESPEED</p>
-        <p className="small-note">Lade eine einzelne Hauptansicht hoch. Anycube sendet sie über Supabase sicher an WaveSpeed TRELLIS.2. Testprofil: 1024 px, Textur 2048, 200.000 Flächen. Der Auftrag kann kostenpflichtig sein.</p>
+        <p className="eyebrow">PYTHON CAD WORKSPACE</p><h2>Python-CAD-Arbeitsplatz</h2><p className="small-note">Hier laufen Bild-zu-3D, KI-Konstruktion und parametrische Modellierung zusammen. Grundsatz: Anycube versucht zuerst ein editierbares CAD-Modell zu erzeugen; Mesh ist der Fallback für organische Formen.</p><div className="section-rule" /><p className="eyebrow">BILD ZU 3D · WAVESPEED</p>
+        <p className="small-note">Bild-zu-3D erzeugt derzeit ein Mesh (GLB) als Formvorlage. Es wird nicht automatisch in parametrisches CAD zurückverwandelt. Für maßlich editierbare Konstruktionen nutze darunter die KI-CAD-Erstellung; die automatische Bild-zu-CadQuery-Rekonstruktion ist ein nächster Entwicklungsschritt. WaveSpeed-Aufträge können kostenpflichtig sein.</p>
         <div className="field-grid">
           <label className="field-label">Gewünschte Breite (mm)
             <input type="number" min="1" max="1000" step="1" value={waveSpeedTargetWidth} onChange={(event) => setWaveSpeedTargetWidth(Math.max(1, Number(event.target.value) || 1))} />
@@ -1145,13 +1145,23 @@ ${aiDescription}`;
         <p className="small-note" role="status">{waveSpeedStatus}</p>
         {waveSpeedDetails && <details><summary className="small-note">Technische Antwort anzeigen</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:10,color:'#a9c5cc'}}>{waveSpeedDetails}</pre></details>}
         <div className="section-rule" /><p className="eyebrow">KI-KONSTRUKTION · WAVESPEED LLM</p>
-        <p className="small-note">Beschreibe dein Bauteil oder deine Figur. Der KI-Agent erstellt einen parametrischen CAD-Auftrag. Anycube prüft zuerst das Datenformat und übergibt nur gültige Geometrie an den CAD-Kern.</p>
+        <p className="small-note">Beschreibe dein Bauteil oder deine Figur möglichst mit bekannten Maßen. Die KI erstellt eine parametrische Teileliste mit Abmessungen, Positionen und Verbindungen. Anycube validiert sie und übergibt sie anschließend an den OpenCascade-Kern.</p>
         <label className="field-label">Was soll konstruiert werden?<textarea className="ai-textarea" rows={5} value={aiDescription} onChange={(e) => setAiDescription(e.target.value)} placeholder="z. B. Eine Spardose, 120 mm hoch, 60 mm Durchmesser, mit Münzschlitz und separatem Schraubdeckel." /></label>
         <p className="small-note">Modell: DeepSeek V4 Flash über WaveSpeed · API-Schlüssel bleibt sicher in Supabase.</p>
         <button className="primary" disabled={!aiDescription.trim() || aiCadBusy} onClick={() => void generateAiCad()}>{aiCadBusy ? 'KI konstruiert …' : 'KI-CAD-Auftrag erstellen'}</button>
         <button className="tool" disabled={!aiDescription.trim()} onClick={buildFigurePrompt}>Alternativ: Figuren-Prompt kopieren</button>
         {aiNotice && <p className="small-note" role="status">{aiNotice}</p>}
-        {/* Der bisherige JSON-Figurenworkflow bleibt intern erhalten, ist aber vorerst aus der Oberfläche ausgeblendet. */}
+        <div className="section-rule" />
+        <p className="eyebrow">PARAMETRISCHES FIGUREN-CAD · MODELLQUELLE</p>
+        <p className="small-note">Hier liegt die eigentliche Konstruktionsbeschreibung. Jedes Teil besitzt Maße, Position und Drehung. Du kannst den JSON-Auftrag prüfen und bearbeiten; anschließend baut der OpenCascade-Kern daraus ein echtes CAD-Modell mit STL-, STEP- und 3MF-Ausgabe.</p>
+        <label className="field-label">Parametrischer CAD-Auftrag · JSON
+          <textarea className="ai-textarea ai-json" rows={16} value={figureJson} onChange={(event) => { setFigureJson(event.target.value); setBuiltFigureJson(null); }} placeholder={'Hier erscheint der CAD-Auftrag der KI.\nBeispiel: Quader 40 × 30 × 20 mm, Position X/Y/Z …'} />
+        </label>
+        <p className="small-note">{readAssemblyDocument() ? 'Gültiger Auftrag · ' + readAssemblyDocument()!.parts.length + ' parametrische Bauteile erkannt.' : figureJson.trim() ? 'JSON noch ungültig oder unvollständig. Bitte prüfen.' : 'Noch kein parametrischer Auftrag vorhanden. Zuerst eine Beschreibung eingeben und „KI-CAD-Auftrag erstellen“ wählen.'}</p>
+        <button className="primary" disabled={!figureJson.trim() || busy || status !== 'ready'} onClick={() => void createFigure()}>
+          {busy ? 'CAD-Körper werden berechnet …' : 'Parametrisches CAD-Modell berechnen'}
+        </button>
+        <p className="small-note">Die Maße werden aus diesem Auftrag an den CAD-Kern übergeben. Nach der Berechnung kannst du die Geometrie in der 3D-Ansicht prüfen und als STL, STEP oder 3MF exportieren.</p>
 
         <div className="section-rule" />
         <p className="eyebrow">CADQUERY · NEUER RECHENKERN</p>
