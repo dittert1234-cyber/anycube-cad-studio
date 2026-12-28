@@ -15,11 +15,12 @@ app.add_middleware(CORSMiddleware, allow_origins=os.getenv("ANYCUBE_ALLOWED_ORIG
 class Feature(BaseModel):
     id: str = Field(min_length=1, max_length=80)
     name: str = Field(default="Bauteil", max_length=120)
-    kind: Literal["box", "cylinder", "sphere", "cone", "torus", "extruded_profile"]
+    kind: Literal["box", "rounded_box", "capsule", "cylinder", "sphere", "cone", "torus", "extruded_profile"]
     dimensions: tuple[float, float, float]
     position: tuple[float, float, float] = (0, 0, 0)
     operation: Literal["add", "union", "cut", "intersect", "separate"] = "separate"
     stage_note: str = Field(default="", max_length=500)
+    corner_radius: float | None = Field(default=None, gt=0, le=500)
     profile: list[tuple[float, float]] | None = Field(default=None, min_length=3, max_length=300)
 
     @model_validator(mode="after")
@@ -30,6 +31,12 @@ class Feature(BaseModel):
             raise ValueError("Kugel benötigt drei gleiche Durchmesser.")
         if self.kind == "cylinder" and abs(self.dimensions[0] - self.dimensions[1]) > 1e-6:
             raise ValueError("Zylinder benötigt gleiche X- und Y-Durchmesser.")
+        if self.kind == "rounded_box":
+            radius = self.corner_radius or min(self.dimensions) * 0.12
+            if radius * 2 >= min(self.dimensions):
+                raise ValueError("Eckenradius muss kleiner als die halbe kleinste Kantenlänge sein.")
+        if self.kind == "capsule" and (abs(self.dimensions[0] - self.dimensions[1]) > 1e-6 or self.dimensions[2] < self.dimensions[0]):
+            raise ValueError("Kapsel benötigt gleiche X/Y-Durchmesser und eine Z-Länge mindestens so groß wie den Durchmesser.")
         if self.kind == "torus" and self.dimensions[1] >= self.dimensions[0]:
             raise ValueError("Beim Torus muss der Rohrdurchmesser kleiner als der Außendurchmesser sein.")
         if self.kind == "extruded_profile":
@@ -50,6 +57,18 @@ def build_feature(f: Feature):
     x, y, z = f.dimensions
     if f.kind == "box":
         shape = cq.Workplane("XY").box(x, y, z, centered=True)
+    elif f.kind == "rounded_box":
+        radius = f.corner_radius or min(x, y, z) * 0.12
+        shape = cq.Workplane("XY").box(x, y, z, centered=True).edges().fillet(radius)
+    elif f.kind == "capsule":
+        radius = x / 2
+        straight = max(0, z - x)
+        if straight > 1e-6:
+            shape = cq.Workplane("XY").cylinder(straight, radius, centered=True)
+            shape = shape.union(cq.Workplane("XY").sphere(radius).translate((0, 0, straight / 2)))
+            shape = shape.union(cq.Workplane("XY").sphere(radius).translate((0, 0, -straight / 2)))
+        else:
+            shape = cq.Workplane("XY").sphere(radius)
     elif f.kind == "cylinder":
         shape = cq.Workplane("XY").cylinder(z, x / 2, centered=True)
     elif f.kind == "sphere":
@@ -98,6 +117,16 @@ def source_for(features: list[Feature], name: str) -> str:
         x, y, z = f.dimensions
         if f.kind == "box":
             expr = f'cq.Workplane("XY").box({x:g}, {y:g}, {z:g}, centered=True)'
+        elif f.kind == "rounded_box":
+            radius = f.corner_radius or min(x, y, z) * 0.12
+            expr = f'cq.Workplane("XY").box({x:g}, {y:g}, {z:g}, centered=True).edges().fillet({radius:g})'
+        elif f.kind == "capsule":
+            radius = x / 2
+            straight = max(0, z - x)
+            if straight > 1e-6:
+                expr = f'cq.Workplane("XY").cylinder({straight:g}, {radius:g}, centered=True).union(cq.Workplane("XY").sphere({radius:g}).translate((0,0,{straight/2:g}))).union(cq.Workplane("XY").sphere({radius:g}).translate((0,0,{-straight/2:g})))'
+            else:
+                expr = f'cq.Workplane("XY").sphere({radius:g})'
         elif f.kind == "cylinder":
             expr = f'cq.Workplane("XY").cylinder({z:g}, {x / 2:g}, centered=True)'
         elif f.kind == "sphere":
@@ -126,7 +155,7 @@ def source_for(features: list[Feature], name: str) -> str:
 def health():
     return {"status": "ok", "engine": "cadquery", "version": "0.3.0",
             "python_code_execution": False, "staged_construction": True,
-            "features": ["box", "cylinder", "sphere", "cone", "torus", "extruded_profile"],
+            "features": ["box", "rounded_box", "capsule", "cylinder", "sphere", "cone", "torus", "extruded_profile"],
             "operations": ["separate", "union", "cut", "intersect"]}
 
 @app.post("/model")
