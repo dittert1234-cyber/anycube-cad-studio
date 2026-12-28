@@ -57,6 +57,7 @@ export default function App() {
   };
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const nextHoleId = useRef(1);
+  const [activePage, setActivePage] = useState<'cad' | 'templates' | 'ai' | 'assembly' | 'import'>('cad');
   const [params, setParams] = useState<PrimitiveParameters>(initial);
   const [storageReady, setStorageReady] = useState(false);
   const [storageStatus, setStorageStatus] = useState('Cloud-Speicher wird verbunden …');
@@ -961,8 +962,12 @@ ${aiDescription}`;
       <a className="brand" href="./" aria-label="Anycube CAD Studio Startseite"><span className="brand-mark">A</span><span>ANYCUBE <small>CAD STUDIO · 2.0</small></span></a>
       <div className="top-actions"><span className="cloud-save-status" role="status">{storageStatus}</span><span className={`status ${status}`}><i />{status === 'ready' ? 'OpenCascade bereit' : status === 'error' ? 'Kernel-Fehler' : 'Initialisierung'}</span></div>
     </header>
+    <nav className="workspace-nav" aria-label="Arbeitsbereiche">
+      {([['cad','CAD-Konstruktion','Grundkörper & Bearbeitung'],['templates','Vorlagen','Fertige Konstruktionen'],['ai','KI-Modellierung','WaveSpeed & KI-CAD'],['assembly','Baugruppen','Mehrteilige Modelle'],['import','Import & Export','Dateien & Formate']] as const).map(([id,label,description]) => <button key={id} type="button" className={`workspace-tab ${activePage === id ? 'active' : ''}`} aria-current={activePage === id ? 'page' : undefined} onClick={() => setActivePage(id)}><strong>{label}</strong><small>{description}</small></button>)}
+    </nav>
     <div className="workspace">
-      <aside className="panel">
+      <aside className={`panel ${activePage === 'import' ? 'panel-hidden' : ''}`}>
+        {activePage === 'cad' && <div className="tool-page">
         <p className="eyebrow">PARAMETRISCHES MODELL</p><h2>Grundkörper</h2>
         {(Object.keys(names) as PrimitiveKind[]).map((shape) => <button key={shape} className={`tool ${params.kind === shape ? 'active' : ''}`} aria-pressed={params.kind === shape} onClick={() => { if (params.kind !== shape) { update('kind', shape); if (shape !== 'cylinder') update('thread', null); if (shape === 'sphere' || shape === 'extrusion') update('edgeTreatment', 'none'); if (shape === 'extrusion') update('hollow', null); setStl(null); setStep(null); setThreeMf(null); setBuiltParams(null); setOperationError(null); setMessage(`${names[shape]} ausgewählt. Bitte Maße prüfen und 3D-Modell berechnen.`); } }}>{names[shape]}</button>)}
         {params.kind === 'box' ? <>
@@ -1081,7 +1086,9 @@ ${aiDescription}`;
           </div>
         </div>)}</div>}
 
-        <div className="section-rule" /><p className="eyebrow">KONSTRUKTIONSELEMENTE · VORLAGEN</p>
+        </div>}
+        {activePage === 'templates' && <div className="tool-page">
+        <p className="eyebrow">KONSTRUKTIONSELEMENTE · VORLAGEN</p>
         <p className="small-note">Parametrische Baugruppen für Montage, Griffe und Halter. Maße in mm; die Vorlage wird direkt als editierbare Einzelteil-Konstruktion geladen.</p>
         <label className="field-label">Konstruktionstyp<select value={constructionType} onChange={(e) => setConstructionType(e.target.value as typeof constructionType)}>
           <option value="angle">Winkel / Verbinder</option><option value="knob">Knauf / Griffknopf</option><option value="grip">Bügelgriff / Handtuchhalter</option><option value="clamp">U-Klemme mit Spindel</option><option value="towel">Wandhalter mit Ausleger</option>
@@ -1118,7 +1125,9 @@ ${aiDescription}`;
         </div>
         <label className="field-label">Material- / Wandstärke (mm)<input type="number" min="2" value={construction.thickness} onChange={(e) => setConstruction((v) => ({ ...v, thickness: Number(e.target.value) }))} /></label>
         <button className="tool ai-action" disabled={status !== 'ready' || busy} onClick={() => void buildConstructionTemplate()}>Vorlage als 3D-Modell erstellen</button>
-        <div className="section-rule" /><p className="eyebrow">KI-BILD ZU 3D · WAVESPEED</p>
+        </div>}
+        {activePage === 'ai' && <div className="tool-page">
+        <p className="eyebrow">KI-BILD ZU 3D · WAVESPEED</p>
         <p className="small-note">Lade eine einzelne Hauptansicht hoch. Anycube sendet sie über Supabase sicher an WaveSpeed TRELLIS.2. Testprofil: 1024 px, Textur 2048, 200.000 Flächen. Der Auftrag kann kostenpflichtig sein.</p>
         <div className="field-grid">
           <label className="field-label">Gewünschte Breite (mm)
@@ -1150,7 +1159,9 @@ ${aiDescription}`;
         <div className="section-rule" /><p className="eyebrow">FIGUREN-CAD · MEHRTEILIGE MODELLE</p>
         <p className="small-note">Erzeuge Figuren aus einzelnen Grundkörpern. Kopf, Körper, Arme, Beine und Zubehör können unabhängig positioniert und gedreht werden. Für organische Freiformen ist diese erste Ausbaustufe noch nicht gedacht.</p>
         <button className="tool ai-action" disabled={!aiDescription.trim()} onClick={buildFigurePrompt}>Figuren-CAD-Prompt kopieren</button>
-        <div className="section-rule" /><p className="eyebrow">BAUGRUPPEN-EDITOR</p>
+        </div>}
+        {activePage === 'assembly' && <div className="tool-page">
+        <p className="eyebrow">BAUGRUPPEN-EDITOR</p>
         <p className="small-note">Einzelteile ergänzen und als separates Druckteil oder verschmolzenen Körper definieren. Positionen in mm.</p>
         {readAssemblyDocument() && <>
           <p className="small-note">Baugruppe: {readAssemblyDocument()!.name} · {readAssemblyDocument()!.parts.length} Teile · {readAssemblyDocument()!.parts.filter((part) => part.assembly === 'separate').length} separate Druckteile</p>
@@ -1190,6 +1201,8 @@ ${aiDescription}`;
         <p className="small-note">Fester Render-Server: anycube-build123d.onrender.com</p>
         <div className="export-row"><button className="tool" onClick={() => void testBuild123dConnection()}>Verbindung testen</button><button className="tool ai-action" disabled={!figureJson.trim() || busy} onClick={() => void createFigureWithBuild123d()}>{busy ? 'build123d rechnet …' : 'Mit build123d erstellen'}</button></div>
         <p className="small-note" role="status">{build123dStatus}</p>
+        </div>}
+        {activePage === 'cad' && <>
         <div className="section-rule" />
         <button className="primary" disabled={!canCreate} onClick={create}>{busy ? 'Berechne …' : '3D-Modell berechnen'}</button>
         <div className="export-row"><button className="tool" disabled={!stl || busy || modelOutOfDate} onClick={() => download(stl, 'stl')}>STL</button><button className="tool" disabled={!step || busy || modelOutOfDate} onClick={() => download(step, 'step')}>STEP</button><button className="tool" disabled={!threeMf || busy || modelOutOfDate} onClick={() => download(threeMf, '3mf')}>3MF</button></div>
@@ -1199,7 +1212,7 @@ ${aiDescription}`;
         <div className="viewport" ref={viewportRef} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file) void importFile(file); }}><div className="viewport-label">3D-MODELL · DREHEN / ZOOMEN MIT MAUS ODER TOUCH</div>{!stl && <div className="empty-overlay"><div className="wire-cube">◇</div><h1>Dein CAD-Arbeitsbereich</h1><p>Maße festlegen und „3D-Modell berechnen“ wählen.</p></div>}</div>
         <div className="message"><b>CAD-Systemstatus</b><p aria-live="polite">{operationError ?? (modelOutOfDate ? 'Die Parameter wurden geändert. Bitte das Modell neu berechnen, bevor du STL, STEP oder 3MF exportierst.' : message)}</p><div className={(selectedCadFace || selectedCadEdge) ? 'face-selection active' : 'face-selection'} aria-live="polite">{selectedCadEdge ? <><b>Kante {selectedCadEdge.edgeId + 1} ausgewählt</b><span>Kurventyp: {selectedCadEdge.curveType}</span><span>Exakte Kantenlänge: {selectedCadEdge.length.toFixed(3)} mm</span><span>Richtung: X {selectedCadEdge.direction[0].toFixed(3)} · Y {selectedCadEdge.direction[1].toFixed(3)} · Z {selectedCadEdge.direction[2].toFixed(3)}</span><span>Start: ({selectedCadEdge.start.map((v) => v.toFixed(2)).join(', ')}) mm</span><span>Ende: ({selectedCadEdge.end.map((v) => v.toFixed(2)).join(', ')}) mm</span>{params.kind === 'box' && selectedCadEdge.curveType === 'LINE' && <><label className="field-label">Neue Kantenlänge (mm)<input type="number" min="0.1" max="2000" step="0.1" value={edgeTargetLength} placeholder={selectedCadEdge.length.toFixed(2)} onChange={(event) => setEdgeTargetLength(event.target.value)} /></label><button className="tool face-color-toggle" disabled={!edgeTargetLength || busy} onClick={applySelectedEdgeLength}>Maß übernehmen und Quader neu berechnen</button></>}<button className="tool face-color-toggle" onClick={() => setShowEdgeColorPicker((value) => !value)}>{showEdgeColorPicker ? 'Farbwahl schließen' : 'Farbe dieser Kante ändern?'}</button>{showEdgeColorPicker && <label className="face-color-control">Neue Kantenfarbe<input type="color" value={selectedEdgeColor} onChange={(event) => { setSelectedEdgeColor(event.target.value); if (selectedEdgeMeshRef.current) (selectedEdgeMeshRef.current.material as THREE.LineBasicMaterial).color.set(event.target.value); }} /></label>}<small>Die Länge stammt direkt aus der OpenCascade-Kante. Bei gekrümmten Kanten ist die Richtung die Sehne zwischen Start- und Endpunkt.</small></> : selectedCadFace ? <><b>Fläche {selectedCadFace.faceId + 1} ausgewählt</b><span>Flächentyp: {selectedCadFace.surfaceType}</span><span>Fläche: {selectedCadFace.area.toFixed(2)} mm²</span><span>Achsenrichtung / Normale: X {selectedCadFace.normal[0].toFixed(2)} · Y {selectedCadFace.normal[1].toFixed(2)} · Z {selectedCadFace.normal[2].toFixed(2)}</span><span>Ausdehnung: X {selectedCadFace.dimensions[0].toFixed(2)} · Y {selectedCadFace.dimensions[1].toFixed(2)} · Z {selectedCadFace.dimensions[2].toFixed(2)} mm</span><button className="tool face-color-toggle" onClick={() => setShowFaceColorPicker((value) => !value)}>{showFaceColorPicker ? 'Farbwahl schließen' : 'Farbe dieser Fläche ändern?'}</button>{showFaceColorPicker && <label className="face-color-control">Neue Flächenfarbe<input type="color" value={selectedFaceColor} onChange={(event) => { selectedFaceColorRef.current = event.target.value; setSelectedFaceColor(event.target.value); if (selectedFaceMeshRef.current) (selectedFaceMeshRef.current.material as THREE.MeshStandardMaterial).color.set(event.target.value); }} /></label>}<small>Die Flächennormale zeigt die Ausrichtung. Die Ausdehnung ist die räumliche Bounding-Box, keine einzelne Kantenlänge.</small></> : <span>{cadEdges?.length ? `${cadEdges.length} echte OpenCascade-Kanten und ${cadFaces?.length ?? 0} Flächen · Klicke eine Kante oder Fläche an.` : cadFaces?.length ? `${cadFaces.length} echte OpenCascade-Flächen · Klicke eine Fläche an.` : 'Keine B-Rep-Topologie verfügbar.'}</span>}</div></div>
       </section>
-      <aside className="panel info-panel">
+      <aside className={`panel info-panel ${activePage === 'import' ? '' : 'panel-hidden'}`}>
         <p className="eyebrow">DATEIEN · IMPORT</p>
         <h2>Modell importieren</h2>
         <p className="small-note">Datei auswählen oder per Drag & Drop in den 3D-Arbeitsbereich ziehen.</p>
