@@ -1,6 +1,6 @@
 """Anycube staged CadQuery service: constrained parametric solids, booleans and exports."""
 from __future__ import annotations
-import base64, os, tempfile
+import base64, os, tempfile, zipfile, io
 from pathlib import Path
 from typing import Literal
 import cadquery as cq
@@ -53,6 +53,36 @@ def build_feature(f: Feature):
     else:
         shape = cq.Workplane("XY").torus(x / 2 - y / 2, y / 2)
     return shape.translate(f.position)
+
+def export_3mf(parts) -> bytes:
+    vertices, triangles = [], []
+    for part in parts:
+        mesh_vertices, mesh_faces = part.val().tessellate(0.08, 0.1)
+        offset = len(vertices)
+        vertices.extend(mesh_vertices)
+        triangles.extend((int(a) + offset, int(b) + offset, int(c) + offset) for a, b, c in mesh_faces)
+    vertex_xml = "".join(f'<vertex x="{v.x:.6f}" y="{v.y:.6f}" z="{v.z:.6f}"/>' for v in vertices)
+    triangle_xml = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in triangles)
+    model_xml = ('<?xml version="1.0" encoding="UTF-8"?>'
+      '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
+      '<resources><object id="1" type="model"><mesh><vertices>' + vertex_xml +
+      '</vertices><triangles>' + triangle_xml + '</triangles></mesh></object></resources>'
+      '<build><item objectid="1"/></build></model>')
+    content_types = ('<?xml version="1.0" encoding="UTF-8"?>'
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+      '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
+      '</Types>')
+    relationships = ('<?xml version="1.0" encoding="UTF-8"?>'
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      '<Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>'
+      '</Relationships>')
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", content_types)
+        archive.writestr("_rels/.rels", relationships)
+        archive.writestr("3D/3dmodel.model", model_xml)
+    return buffer.getvalue()
 
 def source_for(features: list[Feature], name: str) -> str:
     lines = ["import cadquery as cq", "", f"# {name}", "parts = []"]
@@ -123,10 +153,11 @@ def create_model(request: ModelRequest):
             cq.exporters.export(compound, str(stl_path), exportType="STL", tolerance=0.08, angularTolerance=0.1)
             step_data = base64.b64encode(step_path.read_bytes()).decode("ascii")
             stl_data = base64.b64encode(stl_path.read_bytes()).decode("ascii")
+        three_mf_data = base64.b64encode(export_3mf(parts)).decode("ascii")
         return {"name": request.name, "units": "mm", "engine": "CadQuery",
                 "feature_count": len(request.features), "body_count": len(parts), "valid": True,
                 "steps": steps, "cadquery_code": source_for(request.features, request.name),
-                "step_base64": step_data, "stl_base64": stl_data,
+                "step_base64": step_data, "stl_base64": stl_data, "three_mf_base64": three_mf_data,
                 "message": f"{len(steps)} Konstruktionsschritte mit CadQuery geprüft und exportiert."}
     except (ValueError, RuntimeError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
