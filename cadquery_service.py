@@ -1,7 +1,8 @@
-"""Anycube CadQuery geometry service (first integration milestone).
+"""Anycube staged CadQuery service.
 
-This API intentionally accepts a validated feature document, not arbitrary Python.
-A separate isolated execution runner is required before accepting user/AI Python scripts.
+Accepts a constrained parametric feature plan (never arbitrary Python), builds
+one feature at a time, validates each intermediate solid, and returns a real
+CadQuery source listing plus STL/STEP exports for the current stage.
 """
 from __future__ import annotations
 
@@ -16,21 +17,19 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-app = FastAPI(title="Anycube CadQuery Engine", version="0.1.0")
+app = FastAPI(title="Anycube CadQuery Engine", version="0.2.0")
 origins = os.getenv("ANYCUBE_ALLOWED_ORIGINS", "*").split(",")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
-)
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
+                   allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
 
 class Feature(BaseModel):
     id: str = Field(min_length=1, max_length=80)
+    name: str = Field(default="Bauteil", max_length=120)
     kind: Literal["box", "cylinder", "sphere"]
     dimensions: tuple[float, float, float]
     position: tuple[float, float, float] = (0, 0, 0)
+    operation: Literal["add", "separate"] = "add"
+    stage_note: str = Field(default="", max_length=500)
 
     @model_validator(mode="after")
     def validate_dimensions(self):
@@ -58,12 +57,28 @@ def build_feature(feature: Feature):
         shape = cq.Workplane("XY").cylinder(z, x / 2)
     else:
         shape = cq.Workplane("XY").sphere(x / 2)
-    px, py, pz = feature.position
-    return shape.translate((px, py, pz))
+    return shape.translate(feature.position)
+
+def source_for(features: list[Feature], name: str) -> str:
+    lines = ["import cadquery as cq", "", f"# {name}", "parts = []"]
+    for i, f in enumerate(features, 1):
+        x, y, z = f.dimensions
+        if f.kind == "box":
+            expr = f'cq.Workplane("XY").box({x:g}, {y:g}, {z:g})'
+        elif f.kind == "cylinder":
+            expr = f'cq.Workplane("XY").cylinder({z:g}, {x / 2:g})'
+        else:
+            expr = f'cq.Workplane("XY").sphere({x / 2:g})'
+        lines += [f"# Schritt {i}: {f.name}", f"part_{i} = ({expr}).translate(({f.position[0]:g}, {f.position[1]:g}, {f.position[2]:g}))", f"parts.append(part_{i})"]
+    lines += ["", "result = cq.Compound.makeCompound([part.val() for part in parts])",
+              '# Export: cq.exporters.export(result, "modell.stl")',
+              '# Export: cq.exporters.export(result, "modell.step")']
+    return "\n".join(lines)
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "engine": "cadquery", "version": "0.1.0", "python_code_execution": False}
+    return {"status": "ok", "engine": "cadquery", "version": "0.2.0",
+            "python_code_execution": False, "staged_construction": True}
 
 @app.post("/model")
 def create_model(request: ModelRequest):
@@ -71,23 +86,30 @@ def create_model(request: ModelRequest):
     if len(ids) != len(set(ids)):
         raise HTTPException(status_code=422, detail="Feature-IDs müssen eindeutig sein.")
     try:
-        shapes = [build_feature(item) for item in request.features]
-        compound = cq.Compound.makeCompound([shape.val() for shape in shapes])
+        built = []
+        steps = []
+        for index, feature in enumerate(request.features, 1):
+            shape = build_feature(feature)
+            if not shape.val().isValid():
+                raise ValueError(f"Ungültige Geometrie in Schritt {index}: {feature.name}")
+            built.append(shape)
+            steps.append({"index": index, "id": feature.id, "name": feature.name,
+                          "kind": feature.kind, "note": feature.stage_note or f"{feature.name} berechnet und geprüft.",
+                          "valid": True})
+        compound = cq.Compound.makeCompound([shape.val() for shape in built])
         if not compound.isValid():
-            raise ValueError("CadQuery meldet eine ungültige Geometrie.")
+            raise ValueError("CadQuery meldet eine ungültige Gesamtgeometrie.")
         with tempfile.TemporaryDirectory(prefix="anycube-cadquery-") as directory:
-            step_path = Path(directory) / "model.step"
-            stl_path = Path(directory) / "model.stl"
+            step_path, stl_path = Path(directory) / "model.step", Path(directory) / "model.stl"
             cq.exporters.export(compound, str(step_path), exportType="STEP")
             cq.exporters.export(compound, str(stl_path), exportType="STL", tolerance=0.08, angularTolerance=0.1)
             step_data = base64.b64encode(step_path.read_bytes()).decode("ascii")
             stl_data = base64.b64encode(stl_path.read_bytes()).decode("ascii")
-        return {
-            "name": request.name, "units": "mm", "engine": "CadQuery",
-            "feature_count": len(shapes), "valid": True,
-            "step_base64": step_data, "stl_base64": stl_data,
-            "message": "CadQuery-Geometrie erfolgreich geprüft und exportiert."
-        }
+        return {"name": request.name, "units": "mm", "engine": "CadQuery",
+                "feature_count": len(built), "valid": True, "steps": steps,
+                "cadquery_code": source_for(request.features, request.name),
+                "step_base64": step_data, "stl_base64": stl_data,
+                "message": f"{len(steps)} Konstruktionsschritte mit CadQuery geprüft und exportiert."}
     except (ValueError, RuntimeError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
