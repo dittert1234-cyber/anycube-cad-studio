@@ -179,9 +179,9 @@ export default function App() {
       createPrimitive: async (input?: Record<string, unknown>) => {
         if (!client.current || status !== 'ready') return { ok: false, message: 'OpenCascade ist noch nicht bereit.' };
         if (busy) return { ok: false, message: 'Der CAD-Kern bearbeitet bereits einen Auftrag.' };
-        const next = input ? mergePrimitiveParameters(params, input) : structuredClone(params);
         setBusy(true); setOperationError(null); setMessage('KI-Schnittstelle: CAD-Modell wird berechnet …');
         try {
+          const next = input ? mergePrimitiveParameters(params, input) : structuredClone(params);
           const result = await client.current.createPrimitive(next);
           if (result.type !== 'primitive-result') throw new Error(result.message);
           setParams(next); setStl(result.stl); setCadFaces(result.faces ?? []); setCadEdges(result.edges ?? []);
